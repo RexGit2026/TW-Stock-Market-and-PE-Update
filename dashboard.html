@@ -1,0 +1,1889 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>上市櫃大盤指數、PE 情境試算與盤中即時監控 V11</title>
+<script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --sidebar-w: 256px;
+    --sidebar-bg: #0f172a;
+    --sidebar-bg2: #172554;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --navy: #1b365d;
+    --teal: #0f4c5c;
+    --tpex: #831843;
+    --purple: #3b2f63;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --input-bg: #fef9c3;
+    --input-fg: #1d4ed8;
+    --up: #dc2626;
+    --down: #16a34a;
+    --accent: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    font-family: "Microsoft JhengHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+  }
+
+  /* App Shell: Left Sidebar + Right Workspace (ETF Analyzer style) */
+  .app-shell {
+    display: flex;
+    min-height: 100vh;
+    width: 100%;
+  }
+  aside.sidebar {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    background: linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg2) 100%);
+    color: #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    box-shadow: 2px 0 12px rgba(15, 23, 42, 0.22);
+    z-index: 20;
+  }
+  .brand-box {
+    padding: 16px 16px 12px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  }
+  .brand-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: 0.4px;
+    line-height: 1.3;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: #94a3b8;
+    margin-top: 3px;
+  }
+  .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .live-badge.is-live { background: #16a34a; color: #fff; }
+  .live-badge.is-after { background: #334155; color: #e2e8f0; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: pulse 1.4s infinite; }
+  .live-badge.is-after .live-dot { animation: none; background: #94a3b8; }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.75); } }
+
+  .nav-section-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: #64748b;
+    padding: 12px 16px 4px;
+    text-transform: uppercase;
+  }
+  nav.side-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 0 10px;
+  }
+  button.nav-item {
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: #cbd5e1;
+    padding: 10px 12px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    transition: all 0.15s ease;
+    font-family: inherit;
+    border-left: 3px solid transparent;
+  }
+  button.nav-item:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+  button.nav-item.active {
+    background: rgba(37, 99, 235, 0.28);
+    color: #fff;
+    border-left-color: #60a5fa;
+    box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.35);
+  }
+  .nav-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: rgba(148, 163, 184, 0.2);
+    font-size: 11px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  button.nav-item.active .nav-num { background: #3b82f6; color: #fff; }
+
+  .sidebar-controls {
+    padding: 10px 14px 16px;
+    margin-top: auto;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .side-ctrl-lbl { font-size: 11px; color: #94a3b8; font-weight: 600; margin-bottom: 2px; display: block; }
+  .side-sel {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: #1e293b;
+    color: #f8fafc;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+  }
+  .side-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .side-btn-row { display: flex; gap: 6px; }
+  .countdown-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: #1d4ed8;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Main Workspace */
+  main.workspace {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+  .top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    background: #fff;
+    border-bottom: 1px solid var(--border);
+    padding: 9px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  }
+  .mobile-menu-btn {
+    display: none;
+    background: var(--navy);
+    color: #fff;
+    border: none;
+    border-radius: 5px;
+    padding: 5px 9px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .index-ticker { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+  .idx-chip { display: inline-flex; align-items: baseline; gap: 6px; }
+  .idx-name { color: #334155; font-weight: 700; font-size: 12.5px; }
+  .idx-val { font-size: 15.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .idx-chg { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .idx-amt { font-size: 11px; color: #64748b; }
+
+  .param-strip {
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 7px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  .tab-container {
+    flex: 1;
+    padding: 14px 18px 20px;
+    max-width: 1560px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  section.tab-view { display: none; }
+  section.tab-view.active { display: block; }
+  .page-heading {
+    margin: 0 0 12px;
+    font-size: 16.5px;
+    font-weight: 800;
+    color: var(--navy);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Buttons & Inputs */
+  .btn {
+    border: none;
+    border-radius: 6px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s ease;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .btn:disabled { opacity: 0.6; cursor: wait; }
+  .btn-primary { background: #2563eb; color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-success { background: #059669; color: #fff; }
+  .btn-success:hover { background: #047857; }
+  .btn-teal { background: #0d9488; color: #fff; }
+  .btn-teal:hover { background: #0f766e; }
+  .btn-light { background: #e2e8f0; color: #1e293b; }
+  .btn-light:hover { background: #cbd5e1; }
+  .btn-warn { background: #d97706; color: #fff; }
+  .btn-warn:hover { background: #b45309; }
+  .btn-mini {
+    background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; border-radius: 4px;
+    padding: 2px 7px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit;
+  }
+  .btn-mini:hover { background: #0284c7; color: #fff; }
+
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 11px; }
+  .badge-twse { background: #dbeafe; color: #1e40af; }
+  .badge-tpex { background: #fce7f3; color: #9d174d; }
+  .pos { color: var(--up); }
+  .neg { color: var(--down); }
+
+  input.num-inp, select.sel-inp {
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--input-bg);
+    color: var(--input-fg);
+    text-align: right;
+    width: 110px;
+    font-family: inherit;
+  }
+  select.sel-inp { text-align: left; width: auto; min-width: 140px; background: #fff; color: var(--text); }
+  input.tbl-inp {
+    width: 78px; padding: 2px 5px; border: 1px solid #94a3b8; border-radius: 3px;
+    background: var(--input-bg); color: var(--input-fg); font-weight: 700; text-align: right; font-size: 12px;
+  }
+
+  /* Cards & Panels */
+  .card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+    margin-bottom: 12px;
+  }
+  .dual-market-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(560px, 1fr));
+    gap: 14px;
+  }
+  .market-box { background: #fff; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,0.05); }
+  .market-box-hdr { padding: 10px 14px; color: #fff; font-weight: 700; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+  .hdr-twse { background: linear-gradient(90deg, #1b365d 0%, #2563eb 100%); }
+  .hdr-tpex { background: linear-gradient(90deg, #831843 0%, #db2777 100%); }
+  .market-inner-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; }
+  @media (max-width: 1180px) { .market-inner-grid { grid-template-columns: 1fr; } }
+  .sub-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 9px 11px; }
+  .sub-card-title { font-weight: 700; color: var(--navy); font-size: 12.5px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin-bottom: 6px; }
+  .kv-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px dashed #e2e8f0; gap: 6px; }
+  .kv-row:last-child { border-bottom: none; }
+  .kv-label { color: var(--muted); font-size: 12px; }
+  .kv-val { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { border: 1px solid #e2e8f0; padding: 5px 7px; font-size: 12px; white-space: nowrap; }
+  th { background: var(--navy); color: #fff; font-weight: 600; position: sticky; top: 0; z-index: 2; cursor: pointer; user-select: none; }
+  th.teal-th { background: var(--teal); }
+  th.purple-th { background: var(--purple); }
+  th.tpex-th { background: var(--tpex); }
+  th:hover { filter: brightness(1.1); }
+  tr:nth-child(even) td { background: #f8fafc; }
+  tr:hover td { background: #eff6ff; }
+  .num { text-align: right; }
+  .ctr { text-align: center; }
+  .table-wrap { max-height: 580px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .filter-bar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    margin-bottom: 10px; background: #f8fafc; padding: 8px 10px; border-radius: 6px; border: 1px solid #e2e8f0;
+  }
+  .filter-bar label { font-size: 12px; font-weight: 600; color: var(--navy); display: inline-flex; align-items: center; gap: 5px; }
+  .filter-bar input[type="text"] { padding: 4px 8px; border: 1px solid #94a3b8; border-radius: 4px; font-size: 12px; width: 145px; }
+
+  /* Breadth v3.0 */
+  .scope-btn-group { display: inline-flex; border: 1px solid #1e3a5f; border-radius: 6px; overflow: hidden; }
+  .scope-btn-group button { border: none; padding: 5px 12px; font-size: 12px; font-weight: 700; cursor: pointer; background: #f8fafc; color: #1e3a5f; font-family: inherit; }
+  .scope-btn-group button.active { background: #1e3a5f; color: #fff; }
+  .breadth-kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(160px, 1fr)); gap: 10px; margin-bottom: 10px; }
+  @media (max-width: 1180px) { .breadth-kpi-grid { grid-template-columns: repeat(2, minmax(150px, 1fr)); } }
+  .breadth-kpi-card { background: #fff; border: 1px solid #e2e8f0; border-left-width: 4px; border-radius: 8px; padding: 9px 12px; }
+  .breadth-kpi-card.k-scope { border-left-color: #1e3a5f; background: #f8fafc; }
+  .breadth-kpi-card.up-card { border-left-color: #dc2626; background: #fef2f2; }
+  .breadth-kpi-card.flat-card { border-left-color: #64748b; background: #f8fafc; }
+  .breadth-kpi-card.down-card { border-left-color: #16a34a; background: #f0fdf4; }
+  .breadth-kpi-card.net-card { border-left-color: #2563eb; background: #eff6ff; }
+  .breadth-kpi-title { font-size: 11px; color: var(--muted); font-weight: 700; }
+  .breadth-kpi-main { font-size: 16px; font-weight: 800; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+  .breadth-kpi-sub { font-size: 11px; color: #475569; font-variant-numeric: tabular-nums; }
+  .chart-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; font-size: 12px; color: #334155; margin-bottom: 4px; }
+  .breadth-chart-wrap { position: relative; height: 270px; width: 100%; }
+  .timeline-box { display: none; }
+  .timeline-wrap { position: relative; height: 200px; width: 100%; }
+  .chart-box { height: 330px; width: 100%; position: relative; margin-bottom: 10px; }
+
+  /* Collapsible breadth interval table */
+  details.sub-collapsible { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; margin-bottom: 12px; }
+  details.sub-collapsible > summary {
+    background: #e2e8f0; color: var(--navy); font-weight: 700; font-size: 13px; padding: 8px 14px;
+    cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; user-select: none;
+  }
+  details.sub-collapsible > summary::-webkit-details-marker { display: none; }
+  details.sub-collapsible > summary::after { content: "▾ 收合漲跌幅間隔表"; font-size: 11.5px; color: #475569; font-weight: 600; }
+  details.sub-collapsible:not([open]) > summary::after { content: "▸ 展開漲跌幅間隔表"; }
+
+  .breadth-tbl th { text-align: right; cursor: default; font-size: 11.5px; }
+  .breadth-tbl th.col-l { text-align: left; }
+  .breadth-tbl th.col-c { text-align: center; }
+  .breadth-tbl td { padding: 5px 8px; font-size: 12px; }
+  .row-down td { background-color: #f0fdf4 !important; }
+  .row-limit-down td { background-color: #dcfce7 !important; font-weight: 700; }
+  .row-flat td { background-color: #f8fafc !important; }
+  .row-up td { background-color: #fef2f2 !important; }
+  .row-limit-up td { background-color: #fee2e2 !important; font-weight: 700; }
+  .row-subtotal td { background-color: #e2e8f0 !important; font-weight: 700; border-top: 1.5px solid #94a3b8; }
+  .row-grandtotal td { background-color: #cbd5e1 !important; font-weight: 800; border-top: 2px solid #475569; border-bottom: 2px solid #475569; }
+
+  .drill-box { margin-top: 12px; border: 1px solid #93c5fd; border-radius: 8px; background: #fff; overflow: hidden; display: none; }
+  .drill-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; background: #eff6ff; border-bottom: 1px solid #bfdbfe; font-size: 13px; font-weight: 700; color: #1e3a8a; }
+  .drill-tools { display: flex; align-items: center; gap: 6px; }
+  .drill-search { padding: 3px 8px; border: 1px solid #93c5fd; border-radius: 4px; font-size: 12px; width: 155px; }
+  .drill-scroll { max-height: 390px; overflow-y: auto; }
+  table.drill-tbl th { background: #f1f5f9 !important; color: #334155 !important; border-bottom: 1px solid #cbd5e1; }
+  a.stock-link { color: #1d4ed8; text-decoration: none; font-weight: 700; }
+  a.stock-link:hover { text-decoration: underline; }
+
+  /* Branch */
+  .branch-query-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; }
+  .branch-stock-title { font-size: 18px; font-weight: 800; color: var(--navy); min-width: 90px; }
+  .branch-field { display: flex; flex-direction: column; gap: 2px; }
+  .branch-field span { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .branch-field input, .branch-field select { padding: 5px 8px; border: 1px solid #94a3b8; border-radius: 5px; font-size: 13px; font-weight: 700; background: #fff; font-family: inherit; }
+  .unit-toggle { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #e2e8f0; }
+  .unit-toggle button { border: none; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer; background: transparent; color: #475569; font-family: inherit; }
+  .unit-toggle button.active { background: #0284c7; color: #fff; }
+  .branch-kpi-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; padding: 8px 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 12px; }
+  .bkpi-item { display: flex; flex-direction: column; gap: 2px; }
+  .bkpi-lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .bkpi-val { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .bkpi-pill-neg { background: #dcfce7; color: #16a34a; padding: 4px 12px; border-radius: 6px; }
+  .bkpi-pill-pos { background: #fee2e2; color: #dc2626; padding: 4px 12px; border-radius: 6px; }
+  .branch-dual-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 1024px) { .branch-dual-grid { grid-template-columns: 1fr; } }
+  .branch-card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
+  .branch-hdr-buy { background: linear-gradient(90deg, #ef4444 0%, #dc2626 100%); color: #fff; font-weight: 700; font-size: 13.5px; padding: 8px 14px; display: flex; justify-content: space-between; }
+  .branch-hdr-sell { background: linear-gradient(90deg, #16a34a 0%, #15803d 100%); color: #fff; font-weight: 700; font-size: 13.5px; padding: 8px 14px; display: flex; justify-content: space-between; }
+  .branch-tbl th { background: #f8fafc !important; color: #334155 !important; border-bottom: 1px solid #cbd5e1; cursor: default; }
+  .bar-track { width: 82px; height: 14px; background: #f1f5f9; border-radius: 3px; overflow: hidden; display: inline-block; vertical-align: middle; }
+  .bar-fill-buy { height: 100%; background: linear-gradient(90deg, #fca5a5 0%, #ef4444 100%); border-radius: 3px; }
+  .bar-fill-sell { height: 100%; background: linear-gradient(90deg, #22c55e 0%, #86efac 100%); border-radius: 3px; }
+
+  /* Persistent Footer Glossary */
+  footer.glossary-footer {
+    background: #fff;
+    border-top: 2px solid var(--navy);
+    padding: 12px 20px;
+    font-size: 12px;
+    color: #334155;
+    line-height: 1.7;
+  }
+  footer.glossary-footer .g-title { font-weight: 800; color: var(--navy); margin-bottom: 4px; font-size: 12.5px; }
+  footer.glossary-footer .g-grid { display: flex; flex-wrap: wrap; gap: 6px 26px; }
+  footer.glossary-footer .g-item strong { color: var(--navy); }
+
+  /* Responsive Sidebar */
+  @media (max-width: 900px) {
+    aside.sidebar { position: fixed; left: -270px; transition: left 0.2s ease; }
+    aside.sidebar.open { left: 0; }
+    .mobile-menu-btn { display: inline-block; }
+    .dual-market-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- ==================== LEFT SIDEBAR MENU ==================== -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand-box">
+      <div class="brand-title">上市櫃大盤與 PE 試算模型 <span style="color:#60a5fa;">V11</span></div>
+      <div class="brand-sub">TWSE / TPEx 獨立試算 · Producer : Rex</div>
+      <span id="liveBadge" class="live-badge is-after"><span class="live-dot"></span><span id="liveBadgeText">連線中...</span></span>
+    </div>
+
+    <div class="nav-section-lbl">功能選單</div>
+    <nav class="side-nav">
+      <button type="button" class="nav-item active" data-tab="tab-1" onclick="switchTab('tab-1')">
+        <span class="nav-num">1</span><span>大盤指數與 PE 總覽</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="tab-2" onclick="switchTab('tab-2')">
+        <span class="nav-num">2</span><span>市場漲跌家數與權重</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="tab-3" onclick="switchTab('tab-3')">
+        <span class="nav-num">3</span><span>個股分點買賣超分析</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="tab-4" onclick="switchTab('tab-4')">
+        <span class="nav-num">4</span><span>產業別市值權重與 PE</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="tab-5" onclick="switchTab('tab-5')">
+        <span class="nav-num">5</span><span>上市櫃個股明細與試算</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-controls">
+      <div class="nav-section-lbl" style="padding:0 0 2px;">即時報價與資料匯出</div>
+      <div>
+        <label class="side-ctrl-lbl">即時報價引擎</label>
+        <select id="selEngine" class="side-sel">
+          <option value="auto" selected>自動極速 (WantGoo 0.15s)</option>
+          <option value="cnyes">鉅亨網備援 (Cnyes)</option>
+          <option value="mis">證交所官方 MIS</option>
+        </select>
+      </div>
+      <div>
+        <label class="side-ctrl-lbl">盤中自動輪詢</label>
+        <select id="selPollMs" class="side-sel">
+          <option value="0">手動更新</option>
+          <option value="5000">每 5 秒（極速）</option>
+          <option value="10000">每 10 秒（推薦）</option>
+          <option value="15000">每 15 秒</option>
+          <option value="30000">每 30 秒</option>
+          <option value="60000">每 60 秒</option>
+        </select>
+      </div>
+      <span id="countdownPill" class="countdown-pill" style="display:none;"></span>
+
+      <button id="btnLiveNow" class="btn btn-primary side-btn" onclick="fetchLiveSnapshot()">⚡ 立即更新即時行情</button>
+      <button id="btnRefreshFund" class="btn btn-warn side-btn" onclick="refreshFullFundamentals()" title="強制重抓股數、營收YoY/MoM、股利與 HV/Beta">🔄 重抓基本面與風險</button>
+      <button id="btnExportExcel" class="btn btn-success side-btn" onclick="exportStyledExcel()">📊 匯出分開計算 Excel</button>
+      <div class="side-btn-row">
+        <label class="btn btn-teal side-btn" style="margin:0; flex:1;">
+          📂 匯入
+          <input type="file" id="fileInput" accept=".xlsx,.xls,.json" style="display:none;" onchange="handleFileUpload(event)">
+        </label>
+        <button class="btn btn-light side-btn" style="flex:1;" onclick="exportJSON()">💾 JSON</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== RIGHT MAIN WORKSPACE ==================== -->
+  <main class="workspace">
+    <div class="top-bar">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <button type="button" class="mobile-menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
+        <div id="indexTicker" class="index-ticker"></div>
+      </div>
+      <div id="apiStatusText" style="color:var(--muted); font-size:12px;">正在連線本機 V11 API 服務...</div>
+    </div>
+
+    <div class="param-strip">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+        <span id="marketCounts"></span>
+        <span style="color:#cbd5e1;">|</span>
+        <label style="font-weight:600; color:var(--navy);">NTM 成長率上限/下限：
+          <input type="number" id="inpCap" class="num-inp" style="width:58px;" value="50" step="5" oninput="recalcAll()">% /
+          <input type="number" id="inpFloor" class="num-inp" style="width:58px;" value="-30" step="5" oninput="recalcAll()">%
+        </label>
+        <button class="btn btn-light" style="padding:3px 9px;" onclick="applyDemoSim()">載入範例模擬價</button>
+        <button class="btn btn-light" style="padding:3px 9px;" onclick="clearAllSim()">清空所有模擬價</button>
+      </div>
+      <div id="cacheMetaText" style="color:#64748b; font-size:11.5px;">基本面：-｜風險指標：-</div>
+    </div>
+
+    <div class="tab-container">
+      <!-- ==================== TAB 1: 大盤指數與 PE 總覽 ==================== -->
+      <section id="tab-1" class="tab-view active">
+        <h2 class="page-heading">1. 上市 (TWSE) 與上櫃 (TPEx) 獨立大盤指數、S1/S2 情境與整體 PE 總覽</h2>
+        <div class="dual-market-grid">
+          <!-- TWSE -->
+          <div class="market-box">
+            <div class="market-box-hdr hdr-twse">
+              <span>【上市 TWSE】加權指數、市值權重與整體 PE（獨立計算）</span>
+              <span id="twseCountBadge" style="font-size:12px;">- 檔</span>
+            </div>
+            <div class="market-inner-grid">
+              <div class="sub-card">
+                <div class="sub-card-title">上市加權指數與 S1 / S2 試算</div>
+                <div class="kv-row"><span class="kv-label">上市最新／收盤指數</span><input type="number" id="inpTwseActualIdx" class="num-inp" value="0" step="0.01" oninput="recalcAll()"></div>
+                <div class="kv-row"><span class="kv-label">上市發行量基值 (元)</span><span class="kv-val" id="valTwseBase">-</span></div>
+                <div class="kv-row"><span class="kv-label">上市當日總市值 (元)</span><span class="kv-val" id="valTwseMcap">-</span></div>
+                <div class="kv-row"><span class="kv-label">上市官方實際漲跌</span><span class="kv-val" id="valTwseOfficialChg">-</span></div>
+                <div class="kv-row"><span class="kv-label">上市成交金額 (億)</span><span class="kv-val" id="valTwseAmt">-</span></div>
+                <div class="kv-row"><span class="kv-label">成分股加總推算漲跌</span><span class="kv-val" id="valTwseChg">-</span></div>
+                <div class="kv-row"><span class="kv-label">S1 上市目標指數</span><input type="number" id="inpTwseTargetIdx" class="num-inp" value="0" step="10" oninput="userEditedTwseTarget=true; recalcAll()"></div>
+                <div class="kv-row"><span class="kv-label">S1 目標變動點數 / 幅度</span><span class="kv-val" id="valTwseTgtDiff">-</span></div>
+                <div class="kv-row"><span class="kv-label">S2 模擬後新指數 (<span id="valTwseSimCnt">0</span>檔)</span><span class="kv-val" style="color:var(--accent); font-size:14px;" id="valTwseSimIdx">-</span></div>
+                <div class="kv-row"><span class="kv-label">S2 變動點數 / 幅度</span><span class="kv-val" id="valTwseSimDiff">-</span></div>
+              </div>
+              <div class="sub-card">
+                <div class="sub-card-title">上市整體 PE 矩陣 (市值加權總和法)</div>
+                <table>
+                  <thead>
+                    <tr><th>上市評估情境</th><th class="num">LTM PE</th><th class="num">NTM PE</th><th class="num">Q*4 PE</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><strong>目前行情</strong></td><td class="num" id="twsePeCurLtm">-</td><td class="num" id="twsePeCurNtm">-</td><td class="num" id="twsePeCurQ">-</td></tr>
+                    <tr><td><strong>S1 目標指數</strong></td><td class="num" id="twsePeTgtLtm">-</td><td class="num" id="twsePeTgtNtm">-</td><td class="num" id="twsePeTgtQ">-</td></tr>
+                    <tr><td><strong>S2 模擬股價</strong></td><td class="num" id="twsePeSimLtm">-</td><td class="num" id="twsePeSimNtm">-</td><td class="num" id="twsePeSimQ">-</td></tr>
+                  </tbody>
+                </table>
+                <div id="twseIndPeBox" style="margin-top:8px; padding:6px 8px; background:#eff6ff; border-radius:4px; font-size:11.5px; color:#1e3a8a; display:none;"></div>
+                <div style="font-size:11px; color:var(--muted); margin-top:8px;">* 僅加總「上市」普通股總市值 ÷「上市」總盈餘，100% 獨立於上櫃。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TPEx -->
+          <div class="market-box">
+            <div class="market-box-hdr hdr-tpex">
+              <span>【上櫃 TPEx】櫃買指數、市值權重與整體 PE（獨立計算）</span>
+              <span id="tpexCountBadge" style="font-size:12px;">- 檔</span>
+            </div>
+            <div class="market-inner-grid">
+              <div class="sub-card">
+                <div class="sub-card-title" style="color:var(--tpex);">上櫃櫃買指數與 S1 / S2 試算</div>
+                <div class="kv-row"><span class="kv-label">上櫃最新／收盤指數</span><input type="number" id="inpTpexActualIdx" class="num-inp" value="0" step="0.01" oninput="recalcAll()"></div>
+                <div class="kv-row"><span class="kv-label">上櫃發行量基值 (元)</span><span class="kv-val" id="valTpexBase">-</span></div>
+                <div class="kv-row"><span class="kv-label">上櫃當日總市值 (元)</span><span class="kv-val" id="valTpexMcap">-</span></div>
+                <div class="kv-row"><span class="kv-label">上櫃官方實際漲跌</span><span class="kv-val" id="valTpexOfficialChg">-</span></div>
+                <div class="kv-row"><span class="kv-label">上櫃成交金額 (億)</span><span class="kv-val" id="valTpexAmt">-</span></div>
+                <div class="kv-row"><span class="kv-label">成分股加總推算漲跌</span><span class="kv-val" id="valTpexChg">-</span></div>
+                <div class="kv-row"><span class="kv-label">S1 上櫃目標指數</span><input type="number" id="inpTpexTargetIdx" class="num-inp" value="0" step="1" oninput="userEditedTpexTarget=true; recalcAll()"></div>
+                <div class="kv-row"><span class="kv-label">S1 目標變動點數 / 幅度</span><span class="kv-val" id="valTpexTgtDiff">-</span></div>
+                <div class="kv-row"><span class="kv-label">S2 模擬後新指數 (<span id="valTpexSimCnt">0</span>檔)</span><span class="kv-val" style="color:#db2777; font-size:14px;" id="valTpexSimIdx">-</span></div>
+                <div class="kv-row"><span class="kv-label">S2 變動點數 / 幅度</span><span class="kv-val" id="valTpexSimDiff">-</span></div>
+              </div>
+              <div class="sub-card">
+                <div class="sub-card-title" style="color:var(--tpex);">上櫃整體 PE 矩陣 (市值加權總和法)</div>
+                <table>
+                  <thead>
+                    <tr><th class="tpex-th">上櫃評估情境</th><th class="num tpex-th">LTM PE</th><th class="num tpex-th">NTM PE</th><th class="num tpex-th">Q*4 PE</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><strong>目前行情</strong></td><td class="num" id="tpexPeCurLtm">-</td><td class="num" id="tpexPeCurNtm">-</td><td class="num" id="tpexPeCurQ">-</td></tr>
+                    <tr><td><strong>S1 目標指數</strong></td><td class="num" id="tpexPeTgtLtm">-</td><td class="num" id="tpexPeTgtNtm">-</td><td class="num" id="tpexPeTgtQ">-</td></tr>
+                    <tr><td><strong>S2 模擬股價</strong></td><td class="num" id="tpexPeSimLtm">-</td><td class="num" id="tpexPeSimNtm">-</td><td class="num" id="tpexPeSimQ">-</td></tr>
+                  </tbody>
+                </table>
+                <div id="tpexIndPeBox" style="margin-top:8px; padding:6px 8px; background:#fdf2f8; border-radius:4px; font-size:11.5px; color:#831843; display:none;"></div>
+                <div style="font-size:11px; color:var(--muted); margin-top:8px;">* 僅加總「上櫃」普通股總市值 ÷「上櫃」總盈餘，100% 獨立於上市。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: 市場漲跌家數與市值權重分布 ==================== -->
+      <section id="tab-2" class="tab-view">
+        <h2 class="page-heading">
+          <span>2. 市場漲跌家數與市值權重分布（每 2% 間隔）</span>
+          <span id="breadthLiveHint" style="font-size:11.5px; color:#64748b; font-weight:500;"></span>
+        </h2>
+
+        <div class="card">
+          <div class="filter-bar" style="margin-bottom:10px;">
+            <span style="font-weight:700; color:var(--navy);">聚焦口徑：</span>
+            <div class="scope-btn-group">
+              <button type="button" class="scope-btn active" data-scope="a_twse" onclick="setBreadthScope('a_twse')">a. 上市股 (TWSE)</button>
+              <button type="button" class="scope-btn" data-scope="b_tpex" onclick="setBreadthScope('b_tpex')">b. 上櫃股 (TPEx)</button>
+              <button type="button" class="scope-btn" data-scope="c_all" onclick="setBreadthScope('c_all')">c. 上市 + 上櫃</button>
+            </div>
+            <label>產業別：
+              <select id="selBreadthIndustry" class="sel-inp" onchange="onBreadthIndustryChange(this.value)"><option value="ALL">全部產業</option></select>
+            </label>
+            <label>計算基準：
+              <select id="breadthPriceBasis" class="sel-inp" onchange="onBreadthBasisChange()">
+                <option value="ACTUAL" selected>實際即時／收盤價</option>
+                <option value="SIM">S2 模擬股價</option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-light" onclick="toggleTimelineBox()">📈 盤中騰落走勢</button>
+          </div>
+
+          <div id="breadthKpiGrid" class="breadth-kpi-grid"></div>
+
+          <div id="timelineBox" class="card timeline-box" style="padding:10px 12px 6px;">
+            <div class="chart-legend">
+              <strong>盤中即時騰落走勢（背景每 30 秒自動累積）</strong>
+              <span><span style="display:inline-block;width:16px;height:3px;background:#dc2626;vertical-align:middle;margin-right:5px;"></span>騰落淨家數</span>
+              <span><span style="display:inline-block;width:16px;height:3px;background:#2563eb;vertical-align:middle;margin-right:5px;"></span>多空權重差 (%)</span>
+            </div>
+            <div class="timeline-wrap"><canvas id="timelineChart"></canvas></div>
+          </div>
+
+          <div class="chart-legend">
+            <span><span style="display:inline-block;width:20px;height:10px;background:#1d4ed8;vertical-align:middle;margin-right:5px;border-radius:2px;"></span>市值權重 (%)</span>
+            <span><span style="display:inline-block;width:20px;height:10px;background:#16a34a;vertical-align:middle;margin-right:5px;border-radius:2px;"></span>家數 (檔)</span>
+            <span style="color:#64748b; font-size:11px;">（點擊任一柱狀條可直接展開該區間成分股明細）</span>
+          </div>
+          <div class="breadth-chart-wrap"><canvas id="breadthChart"></canvas></div>
+        </div>
+
+        <!-- Collapsible 13-Bucket Table -->
+        <details class="sub-collapsible" id="breadthIntervalDetails" open>
+          <summary>漲跌幅間隔三市場對照表（a. 上市股 / b. 上櫃股 / c. 上市+上櫃）</summary>
+          <div style="overflow:auto; max-height:520px;">
+            <table class="breadth-tbl">
+              <thead>
+                <tr>
+                  <th rowspan="2" class="col-l" style="min-width:96px;">漲跌幅間隔<br>(每 2% 一格)</th>
+                  <th rowspan="2" class="col-l" style="min-width:155px;">區間定義</th>
+                  <th colspan="4" class="col-c">a. 上市股 (TWSE)</th>
+                  <th colspan="4" class="col-c tpex-th">b. 上櫃股 (TPEx)</th>
+                  <th colspan="4" class="col-c teal-th">c. 上市 + 上櫃 (全市場)</th>
+                  <th rowspan="2" class="col-c">明細聯動</th>
+                </tr>
+                <tr>
+                  <th>上市家數</th><th>家數佔比%</th><th>上市市值(億)</th><th>上市權重%</th>
+                  <th class="tpex-th">上櫃家數</th><th class="tpex-th">家數佔比%</th><th class="tpex-th">上櫃市值(億)</th><th class="tpex-th">上櫃權重%</th>
+                  <th class="teal-th">合計家數</th><th class="teal-th">家數佔比%</th><th class="teal-th">合計市值(億)</th><th class="teal-th">全市場權重%</th>
+                </tr>
+              </thead>
+              <tbody id="breadthTbody"></tbody>
+            </table>
+          </div>
+        </details>
+
+        <!-- Drilldown with Impact Points -->
+        <div id="drillBox" class="drill-box">
+          <div class="drill-header">
+            <span id="drillTitle">個股明細</span>
+            <div class="drill-tools">
+              <input type="text" id="drillSearch" class="drill-search" placeholder="搜尋代碼、名稱或產業..." oninput="renderDrillRows()">
+              <button type="button" class="btn-mini" onclick="syncDrillToDetailTable()">帶入【5】篩選</button>
+              <button type="button" class="btn-mini" style="background:#fff; color:#1e3a8a;" onclick="closeDrilldown()">關閉</button>
+            </div>
+          </div>
+          <div class="drill-scroll">
+            <table class="drill-tbl">
+              <thead>
+                <tr>
+                  <th class="ctr" onclick="sortDrill('market')">市場 ⇅</th>
+                  <th class="ctr" onclick="sortDrill('code')">代碼 ⇅</th>
+                  <th class="ctr">分點</th>
+                  <th onclick="sortDrill('name')">名稱 ⇅</th>
+                  <th onclick="sortDrill('industry')">產業別 ⇅</th>
+                  <th class="num" onclick="sortDrill('price')">現價 ⇅</th>
+                  <th class="num" onclick="sortDrill('prev_p')">平盤價 ⇅</th>
+                  <th class="num" onclick="sortDrill('pct')">漲跌幅% ⇅</th>
+                  <th class="num" onclick="sortDrill('impactPts')">影響大盤點數 ⇅</th>
+                  <th class="num" onclick="sortDrill('vol')">成交量(張) ⇅</th>
+                  <th class="num" onclick="sortDrill('amount_yi')">成交額(億) ⇅</th>
+                  <th class="num" onclick="sortDrill('mcap_yi')">市值(億) ⇅</th>
+                  <th class="num" onclick="sortDrill('weight_pct')">口徑權重% ⇅</th>
+                </tr>
+              </thead>
+              <tbody id="drillTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: 個股分點買賣超分析 ==================== -->
+      <section id="tab-3" class="tab-view">
+        <h2 class="page-heading">3. 個股分點買賣超分析（買超 / 賣超 TOP 15 券商分點進出追蹤）</h2>
+        <div class="card">
+          <div class="branch-query-bar">
+            <div class="branch-stock-title" id="branchStockTitle">台積電</div>
+            <div class="branch-field">
+              <span>代號 / 名稱</span>
+              <input type="text" id="inpBranchCode" list="stockCodeDatalist" value="2330" style="width:115px;" placeholder="如 2330" onkeydown="if(event.key==='Enter') queryStockBranch()">
+              <datalist id="stockCodeDatalist"></datalist>
+            </div>
+            <div class="branch-field"><span>日期</span><input type="date" id="inpBranchDate" style="width:138px;"></div>
+            <div class="branch-field">
+              <span>累計天數</span>
+              <select id="selBranchDays" style="width:86px;">
+                <option value="1" selected>1天</option><option value="3">3天</option><option value="5">5天</option>
+                <option value="10">10天</option><option value="20">20天</option><option value="60">60天</option>
+              </select>
+            </div>
+            <div class="branch-field"><span>&nbsp;</span><button id="btnQueryBranch" class="btn btn-primary" style="padding:6px 15px;" onclick="queryStockBranch()">🔍 查詢</button></div>
+            <div class="branch-field">
+              <span>顯示數值</span>
+              <div class="unit-toggle">
+                <button id="btnUnitLots" class="active" onclick="setBranchUnit('lots')">張數</button>
+                <button id="btnUnitAmt" onclick="setBranchUnit('amt')">金額(萬)</button>
+              </div>
+            </div>
+            <div class="branch-field"><span>&nbsp;</span><button class="btn btn-success" style="padding:6px 12px;" onclick="exportStyledBranchExcel()">📥 匯出美化分點 Excel</button></div>
+            <div id="branchStatusMsg" style="margin-left:auto; font-size:12px; color:var(--muted);"></div>
+          </div>
+
+          <div class="branch-kpi-strip">
+            <div class="bkpi-item"><span class="bkpi-lbl">股價</span><span class="bkpi-val" id="bKpiPrice">-</span></div>
+            <div class="bkpi-item"><span class="bkpi-lbl">漲跌</span><span class="bkpi-val" id="bKpiChg">-</span></div>
+            <div class="bkpi-item"><span class="bkpi-lbl">漲幅</span><span class="bkpi-val" id="bKpiChgPct">-</span></div>
+            <div class="bkpi-item"><span class="bkpi-lbl">區間成交量(張)</span><span class="bkpi-val" id="bKpiVol">-</span></div>
+            <div class="bkpi-item"><span class="bkpi-lbl" id="bKpiTopBuyLbl">TOP 15 買超(張)</span><span class="bkpi-val pos" id="bKpiTopBuy">-</span></div>
+            <div class="bkpi-item"><span class="bkpi-lbl" id="bKpiTopSellLbl">TOP 15 賣超(張)</span><span class="bkpi-val neg" id="bKpiTopSell">-</span></div>
+            <div class="bkpi-item bkpi-pill-pos" id="bKpiNetBox"><span class="bkpi-lbl" style="color:inherit;" id="bKpiNetLbl">淨差額(張)</span><span class="bkpi-val" id="bKpiNet">-</span></div>
+            <div class="bkpi-item"><span class="bkpi-lbl">TOP15 主力集中度</span><span class="bkpi-val" id="bKpiConc">-</span></div>
+          </div>
+
+          <div class="branch-dual-grid">
+            <div class="branch-card">
+              <div class="branch-hdr-buy"><span>買超分點 (TOP 15)</span><span id="branchBuyRangeTag" style="font-size:11.5px;"></span></div>
+              <div style="overflow-x:auto;">
+                <table class="branch-tbl">
+                  <thead><tr><th>分點名稱</th><th class="num" id="thBuyCol1">買進張數</th><th class="num" id="thBuyCol2">賣出張數</th><th class="num" id="thBuyCol3">買超張數</th><th class="num">買超佔比</th><th>力道</th></tr></thead>
+                  <tbody id="branchBuyTbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="branch-card">
+              <div class="branch-hdr-sell"><span id="branchSellRangeTag" style="font-size:11.5px;"></span><span>賣超分點 (TOP 15)</span></div>
+              <div style="overflow-x:auto;">
+                <table class="branch-tbl">
+                  <thead><tr><th class="num">力道</th><th class="num">賣超佔比</th><th class="num" id="thSellCol3">賣超張數</th><th class="num" id="thSellCol2">賣出張數</th><th class="num" id="thSellCol1">買進張數</th><th class="num">分點名稱</th></tr></thead>
+                  <tbody id="branchSellTbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: 產業別市值權重與 PE ==================== -->
+      <section id="tab-4" class="tab-view">
+        <h2 class="page-heading">4. 產業別市值權重、即時漲跌幅、影響大盤點數與三口徑 PE 結構分析</h2>
+        <div class="card">
+          <div class="filter-bar">
+            <label>選擇分析市場：
+              <select id="indMarketSelect" class="sel-inp" onchange="onIndMarketSelectChange()">
+                <option value="上市" selected>上市 (TWSE) 產業結構（合計 = 100% 上市市值）</option>
+                <option value="上櫃">上櫃 (TPEx) 產業結構（合計 = 100% 上櫃市值）</option>
+              </select>
+            </label>
+            <span style="font-size:12px; color:var(--muted);">* 點選表頭可依各欄排序；點選下方任一產業列，可自動切換至【5. 上市櫃個股明細與試算】並篩選該產業。</span>
+          </div>
+          <div class="chart-box"><canvas id="industryChart"></canvas></div>
+          <div class="table-wrap" style="max-height:460px;">
+            <table id="industryTable">
+              <thead>
+                <tr>
+                  <th data-ind-sort="industry" onclick="sortIndustry('industry')">產業別 <span class="sort-ind">↕</span></th>
+                  <th class="num" data-ind-sort="count" onclick="sortIndustry('count')">家數 <span class="sort-ind">↕</span></th>
+                  <th class="num" data-ind-sort="mcap" onclick="sortIndustry('mcap')">當日總市值(億) <span class="sort-ind">↕</span></th>
+                  <th class="num" id="thIndWeight" data-ind-sort="weight" onclick="sortIndustry('weight')"><span id="thIndWeightLbl">佔上市權重比</span> <span class="sort-ind">↕</span></th>
+                  <th class="num" data-ind-sort="chgPct" onclick="sortIndustry('chgPct')">即時漲跌幅% <span class="sort-ind">↕</span></th>
+                  <th class="num" id="thIndImpact" data-ind-sort="impactPts" onclick="sortIndustry('impactPts')"><span id="thIndImpactLbl">即時影響大盤(點)</span> <span class="sort-ind">↕</span></th>
+                  <th class="num" id="thIndSimWeight" data-ind-sort="simWeight" onclick="sortIndustry('simWeight')"><span id="thIndSimWeightLbl">S2模擬後權重</span> <span class="sort-ind">↕</span></th>
+                  <th class="num" data-ind-sort="weightDiff" onclick="sortIndustry('weightDiff')">S2權重變化 <span class="sort-ind">↕</span></th>
+                  <th class="num" data-ind-sort="ltmE" onclick="sortIndustry('ltmE')">LTM 總盈餘(億) <span class="sort-ind">↕</span></th>
+                  <th class="num purple-th" data-ind-sort="ltmPe" onclick="sortIndustry('ltmPe')">產業 LTM PE <span class="sort-ind">↕</span></th>
+                  <th class="num purple-th" data-ind-sort="ntmPe" onclick="sortIndustry('ntmPe')">產業 NTM PE <span class="sort-ind">↕</span></th>
+                  <th class="num purple-th" data-ind-sort="q4Pe" onclick="sortIndustry('q4Pe')">產業 Q*4 PE <span class="sort-ind">↕</span></th>
+                  <th class="num teal-th" data-ind-sort="s1LtmPe" onclick="sortIndustry('s1LtmPe')">S1 LTM PE <span class="sort-ind">↕</span></th>
+                  <th class="num teal-th" data-ind-sort="s2LtmPe" onclick="sortIndustry('s2LtmPe')">S2 LTM PE <span class="sort-ind">↕</span></th>
+                </tr>
+              </thead>
+              <tbody id="industryTbody"></tbody>
+              <tfoot id="industryTfoot"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: 上市櫃個股明細與試算表 ==================== -->
+      <section id="tab-5" class="tab-view">
+        <h2 class="page-heading">5. 上市櫃個股明細與即時試算表（完整財務／股利／HV／Beta 僅匯出於 Excel）</h2>
+        <div class="card">
+          <div class="filter-bar">
+            <label>顯示市場：
+              <select id="marketFilter" class="sel-inp" onchange="onTableMarketChange()">
+                <option value="ALL" selected>全部顯示 (各自獨立計算)</option>
+                <option value="上市">僅顯示 上市 (TWSE)</option>
+                <option value="上櫃">僅顯示 上櫃 (TPEx)</option>
+              </select>
+            </label>
+            <label>產業別篩選：
+              <select id="industryFilter" class="sel-inp" onchange="recalcAll()"><option value="ALL">全部產業</option></select>
+            </label>
+            <label>搜尋：<input type="text" id="searchInput" placeholder="如 2330 或 5274" oninput="renderStockTable()"></label>
+            <label>漲跌區間：
+              <select id="breadthBucketFilter" class="sel-inp" style="min-width:118px;" onchange="renderStockTable()">
+                <option value="ALL">全部區間</option>
+                <option value="跌停">跌停</option><option value="-10%~-8%">-10% ~ -8%</option><option value="-8%~-6%">-8% ~ -6%</option>
+                <option value="-6%~-4%">-6% ~ -4%</option><option value="-4%~-2%">-4% ~ -2%</option><option value="-2%~0%">-2% ~ 0%</option>
+                <option value="平盤(0%)">平盤 (0%)</option>
+                <option value="0%~+2%">0% ~ +2%</option><option value="+2%~+4%">+2% ~ +4%</option><option value="+4%~+6%">+4% ~ +6%</option>
+                <option value="+6%~+8%">+6% ~ +8%</option><option value="+8%~+10%">+8% ~ +10%</option><option value="漲停">漲停</option>
+              </select>
+            </label>
+            <label>盈餘篩選：
+              <select id="peModeFilter" class="sel-inp" onchange="renderStockTable()">
+                <option value="ALL">全部個股</option>
+                <option value="POS_LTM">僅顯示 LTM 獲利 (PE > 0)</option>
+                <option value="LOW_NTM">Q*4 PE &lt; 15x</option>
+                <option value="SIM_ONLY">僅顯示已設 S2 模擬價個股</option>
+              </select>
+            </label>
+            <label>顯示筆數：
+              <select id="limitSelect" class="sel-inp" style="min-width:92px;" onchange="renderStockTable()">
+                <option value="50">前 50 筆</option><option value="150" selected>前 150 筆</option>
+                <option value="400">前 400 筆</option><option value="9999">全部顯示</option>
+              </select>
+            </label>
+            <span id="tableCountInfo" style="margin-left:auto; font-size:12px; color:var(--muted);"></span>
+          </div>
+
+          <div class="table-wrap">
+            <table id="stockTable">
+              <thead>
+                <tr>
+                  <th onclick="sortBy('market')">市場 ↕</th>
+                  <th onclick="sortBy('code')">代碼 ↕</th>
+                  <th class="ctr">分點</th>
+                  <th onclick="sortBy('name')">商品 ↕</th>
+                  <th onclick="sortBy('industry')">產業別 ↕</th>
+                  <th class="num" onclick="sortBy('price')">成交價 ↕</th>
+                  <th class="num" onclick="sortBy('dailyChgPct')">漲跌幅% ↕</th>
+                  <th class="num" onclick="sortBy('vol')">總量(張) ↕</th>
+                  <th class="num" onclick="sortBy('amount_yi')">成交額(億) ↕</th>
+                  <th class="num" onclick="sortBy('shares')">發行股數(千股) ↕</th>
+                  <th class="num" onclick="sortBy('mcap')">當日市值(億) ↕</th>
+                  <th class="num" onclick="sortBy('weight')">市場權重% ↕</th>
+                  <th class="num" onclick="sortBy('ptPerDollar')">漲1元影響點數 ↕</th>
+                  <th class="num teal-th" onclick="sortBy('tgtPriceA')">S1等比例目標價 ↕</th>
+                  <th class="num teal-th">S2輸入:模擬股價</th>
+                  <th class="num teal-th" onclick="sortBy('simWeight')">S2模擬後權重% ↕</th>
+                  <th class="num teal-th" onclick="sortBy('weightDiff')">S2權重變化% ↕</th>
+                  <th class="num purple-th" onclick="sortBy('eps_q')">單季EPS ↕</th>
+                  <th class="num purple-th" onclick="sortBy('eps_4q')">LTM EPS ↕</th>
+                  <th class="num purple-th" onclick="sortBy('rev_yoy')">營收YoY% ↕</th>
+                  <th class="num purple-th">自訂NTM EPS</th>
+                  <th class="num purple-th" onclick="sortBy('ntmEpsYoY')">NTM EPS ↕</th>
+                  <th class="num purple-th" onclick="sortBy('ntmEpsQ')">Q*4 EPS ↕</th>
+                  <th class="num purple-th" onclick="sortBy('ltmPe')">目前 LTM PE ↕</th>
+                  <th class="num purple-th" onclick="sortBy('ntmPeYoY')">目前 NTM PE ↕</th>
+                  <th class="num purple-th" onclick="sortBy('ntmPeQ')">目前 Q*4 PE ↕</th>
+                  <th class="num" onclick="sortBy('tgtLtmPeA')">S1 LTM PE ↕</th>
+                  <th class="num" onclick="sortBy('tgtNtmPeYoYA')">S1 NTM PE ↕</th>
+                  <th class="num" onclick="sortBy('tgtNtmPeQ')">S1 Q*4 PE ↕</th>
+                  <th class="num" onclick="sortBy('simLtmPe')">S2 LTM PE ↕</th>
+                  <th class="num" onclick="sortBy('simNtmPeYoY')">S2 NTM PE ↕</th>
+                  <th class="num" onclick="sortBy('simNtmPeQ')">S2 Q*4 PE ↕</th>
+                  <th class="ctr" onclick="sortBy('trade_time')">時間 ↕</th>
+                </tr>
+              </thead>
+              <tbody id="stockTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PERSISTENT FOOTER GLOSSARY ==================== -->
+    <footer class="glossary-footer">
+      <div class="g-title">名詞與情境定義說明</div>
+      <div class="g-grid">
+        <span class="g-item"><strong>S1</strong> : 自行假定大盤指數, 個股依等比例調整股價</span>
+        <span class="g-item"><strong>S2</strong> : 自行假定個股股價後, 大盤指數及個股權重因應調整</span>
+        <span class="g-item"><strong>LTM</strong> (Last 12 Mon)</span>
+        <span class="g-item"><strong>NTM</strong> (Next 12 Mon)</span>
+        <span class="g-item"><strong>Q*4</strong> (以最近單季推未來EPS)</span>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script>
+const INTERVAL_DEFS = [
+  { key: 'limit_down', label: '跌停', excelKey: '跌停', desc: '觸及當日跌停價（含跌逾10%）', side: 'down', rowCls: 'row-limit-down', color: '#15803d' },
+  { key: 'm10_m8', label: '-10% ~ -8%', excelKey: '-10%~-8%', desc: '-10% < 漲跌幅 <= -8%（非跌停）', side: 'down', rowCls: 'row-down', color: '#16a34a' },
+  { key: 'm8_m6', label: '-8% ~ -6%', excelKey: '-8%~-6%', desc: '-8% < 漲跌幅 <= -6%', side: 'down', rowCls: 'row-down', color: '#22c55e' },
+  { key: 'm6_m4', label: '-6% ~ -4%', excelKey: '-6%~-4%', desc: '-6% < 漲跌幅 <= -4%', side: 'down', rowCls: 'row-down', color: '#4ade80' },
+  { key: 'm4_m2', label: '-4% ~ -2%', excelKey: '-4%~-2%', desc: '-4% < 漲跌幅 <= -2%', side: 'down', rowCls: 'row-down', color: '#86efac' },
+  { key: 'm2_0', label: '-2% ~ 0%', excelKey: '-2%~0%', desc: '-2% < 漲跌幅 < 0%', side: 'down', rowCls: 'row-down', color: '#bbf7d0' },
+  { key: 'flat', label: '平盤 (0%)', excelKey: '平盤(0%)', desc: '漲跌幅 = 0.00%', side: 'flat', rowCls: 'row-flat', color: '#94a3b8' },
+  { key: '0_p2', label: '0% ~ +2%', excelKey: '0%~+2%', desc: '0% < 漲跌幅 < +2%', side: 'up', rowCls: 'row-up', color: '#fecaca' },
+  { key: 'p2_p4', label: '+2% ~ +4%', excelKey: '+2%~+4%', desc: '+2% <= 漲跌幅 < +4%', side: 'up', rowCls: 'row-up', color: '#fca5a5' },
+  { key: 'p4_p6', label: '+4% ~ +6%', excelKey: '+4%~+6%', desc: '+4% <= 漲跌幅 < +6%', side: 'up', rowCls: 'row-up', color: '#f87171' },
+  { key: 'p6_p8', label: '+6% ~ +8%', excelKey: '+6%~+8%', desc: '+6% <= 漲跌幅 < +8%', side: 'up', rowCls: 'row-up', color: '#ef4444' },
+  { key: 'p8_p10', label: '+8% ~ +10%', excelKey: '+8%~+10%', desc: '+8% <= 漲跌幅 < +10%（非漲停）', side: 'up', rowCls: 'row-up', color: '#dc2626' },
+  { key: 'limit_up', label: '漲停', excelKey: '漲停', desc: '觸及當日漲停價（含漲逾10%）', side: 'up', rowCls: 'row-limit-up', color: '#991b1b' }
+];
+const KEY_TO_EXCEL = Object.fromEntries(INTERVAL_DEFS.map(d => [d.key, d.excelKey]));
+
+let activeTabId = 'tab-1';
+let allRecords = [];
+let computedRecords = [];
+let lastTwseCtx = null, lastTpexCtx = null;
+let marketIndices = {};
+let latestMeta = {};
+let latestHistory = [];
+let lastFundTs = '-', lastRiskTs = '-';
+
+const userSimOverrides = new Map();
+let isOfflineImported = false;
+let userEditedTwseTarget = false;
+let userEditedTpexTarget = false;
+
+let sortState = { key: 'mcap', dir: 'desc' };
+let indSortState = { key: 'mcap', dir: 'desc' };
+let activeBreadthScope = 'a_twse';
+let activeBreadthIndustry = 'ALL';
+let activeDrill = null;
+let activeDrillStocks = [];
+let drillSortKey = 'impactPts';
+let drillSortAsc = false;
+
+let breadthChartObj = null;
+let timelineChartObj = null;
+let industryChartObj = null;
+let pollTimer = null, countdownTimer = null, nextPollAt = 0, isFetchingLive = false, apiBaseCache = '';
+let currentBranchUnit = 'lots', currentBranchData = null;
+
+function escHtml(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fmtNum(v, d=2) { return (v===null||v===undefined||isNaN(v)||!isFinite(v)) ? 'N/A' : Number(v).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d}); }
+function fmtInt(v) { return (v===null||v===undefined||isNaN(v)||!isFinite(v)) ? 'N/A' : Math.round(Number(v)).toLocaleString('zh-TW'); }
+function fmtSigned(v, d=2, sfx='') { return (v===null||v===undefined||isNaN(v)||!isFinite(v)) ? 'N/A' : ((Number(v)>0?'+':'')+fmtNum(v,d)+sfx); }
+
+function switchTab(tabId) {
+  activeTabId = tabId;
+  document.querySelectorAll('section.tab-view').forEach(s => s.classList.toggle('active', s.id === tabId));
+  document.querySelectorAll('button.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+  document.getElementById('sidebar').classList.remove('open');
+  // Ensure Chart.js canvases inside newly shown tab draw at proper size
+  requestAnimationFrame(() => {
+    if (tabId === 'tab-2') { renderMarketBreadthSection(); if (breadthChartObj) breadthChartObj.resize(); if (timelineChartObj) timelineChartObj.resize(); }
+    if (tabId === 'tab-4' && lastTwseCtx && lastTpexCtx) { renderIndustrySection(lastTwseCtx, lastTpexCtx); if (industryChartObj) industryChartObj.resize(); }
+    if (tabId === 'tab-5') renderStockTable();
+  });
+}
+
+function twTickSize(p) { return p<10?0.01:p<50?0.05:p<100?0.10:p<500?0.50:p<1000?1.00:5.00; }
+function twLimitPrices(prevP) {
+  if (!prevP || prevP <= 0) return [null, null];
+  const rawU = prevP * 1.10;
+  let tU = twTickSize(rawU), lu = +(Math.floor(Math.round((rawU/tU)*1e6)/1e6)*tU).toFixed(2);
+  const tU2 = twTickSize(lu);
+  if (tU2 < tU) lu = +(Math.floor(Math.round((rawU/tU2)*1e6)/1e6)*tU2).toFixed(2);
+  const rawD = Math.max(0.01, prevP * 0.90), tD = twTickSize(rawD);
+  const ld = +(Math.ceil(Math.round((rawD/tD)*1e6)/1e6)*tD).toFixed(2);
+  return [ld, lu];
+}
+function classifyIntervalKey(price, prevP, limitDown, limitUp) {
+  if (!prevP || prevP <= 0 || !price || price <= 0) return 'flat';
+  const [cD, cU] = twLimitPrices(prevP);
+  const eD = (limitDown && limitDown > 0) ? limitDown : cD;
+  const eU = (limitUp && limitUp > 0) ? limitUp : cU;
+  if (eD && price <= eD + 1e-6) return 'limit_down';
+  if (eU && price >= eU - 1e-6) return 'limit_up';
+  const pct = ((price - prevP) / prevP) * 100.0;
+  if (Math.abs(price - prevP) < 1e-6 || Math.abs(pct) < 1e-9) return 'flat';
+  if (pct <= -8) return 'm10_m8'; if (pct <= -6) return 'm8_m6'; if (pct <= -4) return 'm6_m4';
+  if (pct <= -2) return 'm4_m2'; if (pct < 0) return 'm2_0';
+  if (pct < 2) return '0_p2'; if (pct < 4) return 'p2_p4'; if (pct < 6) return 'p4_p6';
+  if (pct < 8) return 'p6_p8'; if (pct < 10) return 'p8_p10';
+  return pct > 0 ? 'limit_up' : 'limit_down';
+}
+
+async function fetchWithTimeout(url, opts={}, timeoutMs=15000) {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal, cache: 'no-store' });
+  } catch (e) {
+    if (timedOut || (e && e.name === 'AbortError')) {
+      throw new Error(`連線逾時（超過 ${Math.round(timeoutMs/1000)} 秒未回應），後端伺服器可能已停止或重新啟動於其他埠號；請關閉舊命令視窗後重新執行「啟動上市櫃即時儀表板.bat」。`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function getApiBase() {
+  if (apiBaseCache) return apiBaseCache;
+  if (window.location.protocol.startsWith('http')) { apiBaseCache = window.location.origin; return apiBaseCache; }
+  for (let p = 8765; p <= 8774; p++) {
+    try { const r = await fetchWithTimeout(`http://127.0.0.1:${p}/api/health`, {}, 1000); if (r.ok) { apiBaseCache = `http://127.0.0.1:${p}`; return apiBaseCache; } } catch (e) {}
+  }
+  return '';
+}
+async function ensureHealthyApiBase() {
+  const base = await getApiBase();
+  if (base) {
+    try {
+      const r = await fetchWithTimeout(`${base}/api/health`, {}, 2500);
+      if (r.ok) return base;
+    } catch (e) {}
+  }
+  for (let p = 8765; p <= 8774; p++) {
+    const candidate = `http://127.0.0.1:${p}`;
+    try {
+      const r = await fetchWithTimeout(`${candidate}/api/health`, {}, 800);
+      if (r.ok) {
+        apiBaseCache = candidate;
+        return candidate;
+      }
+    } catch (e) {}
+  }
+  throw new Error('找不到運作中的 V11 後端伺服器，請先關閉舊命令視窗後重新執行「啟動上市櫃即時儀表板.bat」。');
+}
+
+function applySnapshot(snap, isInitial=false) {
+  if (!snap || !Array.isArray(snap.records)) return;
+  latestMeta = snap.meta || {};
+  if (snap.indices) marketIndices = { ...marketIndices, ...snap.indices };
+  if (snap.breadth && Array.isArray(snap.breadth.history)) latestHistory = snap.breadth.history;
+  if (snap.fund_timestamp) lastFundTs = snap.fund_timestamp;
+  if (snap.risk_timestamp) lastRiskTs = snap.risk_timestamp;
+
+  const elTwA = document.getElementById('inpTwseActualIdx'), elTwT = document.getElementById('inpTwseTargetIdx');
+  const elTpA = document.getElementById('inpTpexActualIdx'), elTpT = document.getElementById('inpTpexTargetIdx');
+  if (marketIndices.twse_index > 0 && document.activeElement !== elTwA) {
+    elTwA.value = marketIndices.twse_index;
+    if (!userEditedTwseTarget && (isInitial || Number(elTwT.value) <= 0)) elTwT.value = Math.round(marketIndices.twse_index * 1.04);
+  }
+  if (marketIndices.tpex_index > 0 && document.activeElement !== elTpA) {
+    elTpA.value = marketIndices.tpex_index;
+    if (!userEditedTpexTarget && (isInitial || Number(elTpT.value) <= 0)) elTpT.value = Math.round(marketIndices.tpex_index * 1.04);
+  }
+  const bdInp = document.getElementById('inpBranchDate');
+  if (bdInp && !bdInp.value && marketIndices.date && /^\d{4}-\d{2}-\d{2}$/.test(marketIndices.date)) bdInp.value = marketIndices.date;
+
+  allRecords = snap.records.map(r => {
+    const mkt = r.market || '上市', cd = String(r.code || '').trim(), ov = userSimOverrides.get(`${mkt}_${cd}`);
+    return {
+      ...r,
+      market: mkt, code: cd, name: String(r.name || '').trim(), industry: String(r.industry || '其他').trim() || '其他',
+      shares: Number(r.shares)||0, price: Number(r.price)||0, prev_p: Number(r.prev_p)||0,
+      limit_up: Number(r.limit_up)||0, limit_down: Number(r.limit_down)||0,
+      vol: Number(r.vol)||0, amount_yi: Number(r.amount_yi)||0, trade_time: String(r.trade_time||''),
+      eps_q: Number(r.eps_q)||0, eps_4q: Number(r.eps_4q)||0,
+      rev_yoy: r.rev_yoy!=null ? Number(r.rev_yoy) : null,
+      rev_mom: r.rev_mom!=null ? Number(r.rev_mom) : null,
+      sim_p: ov && ov.sim_p!==undefined ? ov.sim_p : (r.sim_p!=null && r.sim_p!=='' ? Number(r.sim_p) : null),
+      custom_ntm_eps: ov && ov.custom_ntm_eps!==undefined ? ov.custom_ntm_eps : (r.custom_ntm_eps!=null && r.custom_ntm_eps!=='' ? Number(r.custom_ntm_eps) : null),
+    };
+  });
+
+  document.getElementById('cacheMetaText').textContent = `基本面快取：${lastFundTs}｜風險指標快取：${lastRiskTs}`;
+  renderHeaderTicker();
+  updateMarketCounts();
+  populateIndustryDropdown();
+  populateBreadthIndustryDropdown();
+  populateBranchDatalist();
+  recalcAll();
+  if (activeDrill) openDrilldown(activeDrill.key, activeDrill.label, true);
+  if (isInitial && latestMeta.is_trading_hours) {
+    document.getElementById('selPollMs').value = '10000';
+    configurePolling(10000);
+  }
+}
+
+function renderHeaderTicker() {
+  const m = latestMeta || {};
+  const badge = document.getElementById('liveBadge');
+  badge.className = 'live-badge ' + (m.is_trading_hours ? 'is-live' : 'is-after');
+  document.getElementById('liveBadgeText').textContent = m.is_trading_hours
+    ? `盤中即時 LIVE｜${m.trade_time||''}`
+    : `盤後快照｜${m.trade_date||marketIndices.date||''} ${m.trade_time||''}`;
+
+  const chips = [];
+  [['加權指數', marketIndices.twse_index, marketIndices.twse_change, marketIndices.twse_pct, marketIndices.twse_amount_yi],
+   ['櫃買指數', marketIndices.tpex_index, marketIndices.tpex_change, marketIndices.tpex_pct, marketIndices.tpex_amount_yi]].forEach(([lbl, val, chg, pct, amt]) => {
+    if (!val || val <= 0) return;
+    const col = chg > 0 ? '#dc2626' : (chg < 0 ? '#16a34a' : '#475569'), sgn = chg > 0 ? '+' : '';
+    chips.push(`<span class="idx-chip"><span class="idx-name">${lbl}</span><span class="idx-val" style="color:${col};">${fmtNum(val,2)}</span><span class="idx-chg" style="color:${col};">${sgn}${fmtNum(chg,2)} (${sgn}${fmtNum(pct||0,2)}%)</span>${amt>0?`<span class="idx-amt">量 ${fmtNum(amt,1)} 億</span>`:''}</span>`);
+  });
+  document.getElementById('indexTicker').innerHTML = chips.join('');
+  if (m.note) {
+    document.getElementById('apiStatusText').textContent = m.note + (m.trade_time ? `｜行情 ${m.trade_time}` : '');
+    document.getElementById('breadthLiveHint').textContent = m.note;
+  }
+}
+
+function updateMarketCounts() {
+  const tw = allRecords.filter(r => r.market === '上市').length, tp = allRecords.filter(r => r.market === '上櫃').length;
+  document.getElementById('marketCounts').innerHTML = `<span class="badge badge-twse">上市 ${tw} 檔</span> <span class="badge badge-tpex">上櫃 ${tp} 檔</span>`;
+  document.getElementById('twseCountBadge').textContent = `上市 ${tw} 檔`;
+  document.getElementById('tpexCountBadge').textContent = `上櫃 ${tp} 檔`;
+}
+function populateIndustryDropdown() {
+  const mkt = document.getElementById('marketFilter').value;
+  const scoped = mkt === 'ALL' ? allRecords : allRecords.filter(r => r.market === mkt);
+  const inds = Array.from(new Set(scoped.map(r => r.industry))).sort();
+  const sel = document.getElementById('industryFilter'), prev = sel.value;
+  sel.innerHTML = `<option value="ALL">全部產業 (${inds.length} 類)</option>` + inds.map(i => `<option value="${escHtml(i)}">${escHtml(i)}</option>`).join('');
+  sel.value = inds.includes(prev) ? prev : 'ALL';
+}
+function populateBreadthIndustryDropdown() {
+  const counts = {}; allRecords.forEach(r => counts[r.industry] = (counts[r.industry]||0)+1);
+  const inds = Object.keys(counts).sort(), sel = document.getElementById('selBreadthIndustry');
+  sel.innerHTML = `<option value="ALL">全部產業 (${inds.length} 類)</option>` + inds.map(i => `<option value="${escHtml(i)}">${escHtml(i)} (${counts[i]})</option>`).join('');
+  sel.value = (activeBreadthIndustry === 'ALL' || inds.includes(activeBreadthIndustry)) ? activeBreadthIndustry : 'ALL';
+}
+function populateBranchDatalist() {
+  const dl = document.getElementById('stockCodeDatalist');
+  if (!dl || (dl.children.length > 0 && dl.children.length === allRecords.length)) return;
+  dl.innerHTML = allRecords.slice(0, 2200).map(r => `<option value="${escHtml(r.code)}" label="${escHtml(r.code+' '+r.name+' ('+r.market+')')}"></option>`).join('');
+}
+function onTableMarketChange() {
+  const mkt = document.getElementById('marketFilter').value;
+  if (mkt === '上市' || mkt === '上櫃') document.getElementById('indMarketSelect').value = mkt;
+  populateIndustryDropdown(); recalcAll();
+}
+function onIndMarketSelectChange() {
+  document.getElementById('marketFilter').value = document.getElementById('indMarketSelect').value;
+  populateIndustryDropdown(); recalcAll();
+}
+
+function computeMarketContext(subset, actualIdx, targetIdx) {
+  let totMcap=0, prevMcap=0, simTotMcap=0, simCount=0;
+  subset.forEach(r => {
+    totMcap += r.price * r.shares; prevMcap += r.prev_p * r.shares;
+    const effP = (r.sim_p!==null && !isNaN(r.sim_p)) ? r.sim_p : r.price;
+    if (r.sim_p!==null && !isNaN(r.sim_p)) simCount++;
+    simTotMcap += effP * r.shares;
+  });
+  const baseValue = (actualIdx > 0 && totMcap > 0) ? (totMcap / actualIdx) * 100 : 1;
+  const idxChgPts = (totMcap > 0 && prevMcap > 0) ? (actualIdx * ((totMcap - prevMcap) / prevMcap)) : 0;
+  const idxChgPct = prevMcap > 0 ? ((totMcap - prevMcap) / prevMcap) * 100 : 0;
+  const targetDiff = targetIdx - actualIdx, targetRatio = actualIdx > 0 ? targetIdx / actualIdx : 1, targetPct = (targetRatio - 1) * 100;
+  const simIdx = (baseValue > 0 && totMcap > 0) ? (simTotMcap / baseValue) * 100 : 0;
+  const simDiff = totMcap > 0 ? simIdx - actualIdx : 0, simPct = (actualIdx > 0 && totMcap > 0) ? ((simIdx - actualIdx) / actualIdx) * 100 : 0;
+  return { count: subset.length, totMcap, prevMcap, simTotMcap, simCount, actualIdx, targetIdx, baseValue, idxChgPts, idxChgPct, targetDiff, targetRatio, targetPct, simIdx, simDiff, simPct };
+}
+
+function recalcAll() {
+  const twA = parseFloat(document.getElementById('inpTwseActualIdx').value) || marketIndices.twse_index || 1;
+  const twT = parseFloat(document.getElementById('inpTwseTargetIdx').value) || twA;
+  const tpA = parseFloat(document.getElementById('inpTpexActualIdx').value) || marketIndices.tpex_index || 1;
+  const tpT = parseFloat(document.getElementById('inpTpexTargetIdx').value) || tpA;
+  const capPct = (parseFloat(document.getElementById('inpCap').value) || 50) / 100.0;
+  const floorPct = (parseFloat(document.getElementById('inpFloor').value) || -30) / 100.0;
+
+  const twCtx = computeMarketContext(allRecords.filter(r => r.market === '上市'), twA, twT);
+  const tpCtx = computeMarketContext(allRecords.filter(r => r.market === '上櫃'), tpA, tpT);
+  lastTwseCtx = twCtx; lastTpexCtx = tpCtx;
+
+  const fillMarketCard = (ctx, pfx, offChg, offPct, offAmt) => {
+    document.getElementById('val'+pfx+'Base').textContent = ctx.totMcap>0 ? fmtInt(ctx.baseValue) : 'N/A';
+    document.getElementById('val'+pfx+'Mcap').textContent = fmtInt(ctx.totMcap);
+    const eO = document.getElementById('val'+pfx+'OfficialChg');
+    eO.textContent = `${fmtSigned(offChg,2)} 點 (${fmtSigned(offPct,2,'%')})`; eO.className = 'kv-val ' + (offChg>0?'pos':offChg<0?'neg':'');
+    document.getElementById('val'+pfx+'Amt').textContent = offAmt>0 ? fmtNum(offAmt,2) : '-';
+    const eC = document.getElementById('val'+pfx+'Chg');
+    eC.textContent = ctx.totMcap>0 ? `${fmtSigned(ctx.idxChgPts,2)} 點 (${fmtSigned(ctx.idxChgPct,2,'%')})` : 'N/A'; eC.className = 'kv-val ' + (ctx.idxChgPts>0?'pos':ctx.idxChgPts<0?'neg':'');
+    const eT = document.getElementById('val'+pfx+'TgtDiff');
+    eT.textContent = `${fmtSigned(ctx.targetDiff,2)} 點 (${fmtSigned(ctx.targetPct,2,'%')})`; eT.className = 'kv-val ' + (ctx.targetDiff>=0?'pos':'neg');
+    document.getElementById('val'+pfx+'SimCnt').textContent = ctx.simCount;
+    document.getElementById('val'+pfx+'SimIdx').textContent = ctx.totMcap>0 ? fmtNum(ctx.simIdx,2) : 'N/A';
+    const eS = document.getElementById('val'+pfx+'SimDiff');
+    eS.textContent = `${fmtSigned(ctx.simDiff,2)} 點 (${fmtSigned(ctx.simPct,2,'%')})`; eS.className = 'kv-val ' + (ctx.simDiff>=0?'pos':'neg');
+  };
+  fillMarketCard(twCtx, 'Twse', marketIndices.twse_change||0, marketIndices.twse_pct||0, marketIndices.twse_amount_yi||0);
+  fillMarketCard(tpCtx, 'Tpex', marketIndices.tpex_change||0, marketIndices.tpex_pct||0, marketIndices.tpex_amount_yi||0);
+
+  computedRecords = allRecords.map(r => {
+    const ctx = r.market === '上櫃' ? tpCtx : twCtx;
+    const mcap = r.price * r.shares;
+    const prevMcap = r.prev_p * r.shares;
+    const weight = ctx.totMcap > 0 ? mcap / ctx.totMcap * 100 : 0;
+    const ptPerDollar = (ctx.baseValue > 0 && ctx.totMcap > 0) ? (r.shares / ctx.baseValue) * 100 : 0;
+    const impactPts = (ctx.baseValue > 0 && ctx.totMcap > 0) ? ((mcap - prevMcap) / ctx.baseValue) * 100 : 0;
+    const tgtPriceA = r.price * ctx.targetRatio;
+    const simEffPrice = (r.sim_p!==null && !isNaN(r.sim_p)) ? r.sim_p : r.price;
+    const simMcap = simEffPrice * r.shares;
+    const simImpactPts = (ctx.baseValue > 0 && ctx.totMcap > 0) ? ((simMcap - prevMcap) / ctx.baseValue) * 100 : 0;
+    const simWeight = ctx.simTotMcap > 0 ? simMcap / ctx.simTotMcap * 100 : 0;
+    const weightDiff = simWeight - weight;
+    const yoyRaw = (r.rev_yoy!==null && !isNaN(r.rev_yoy)) ? r.rev_yoy / 100.0 : 0;
+    const ntmEpsYoY = (r.custom_ntm_eps!==null && !isNaN(r.custom_ntm_eps)) ? r.custom_ntm_eps : r.eps_4q * (1 + Math.min(Math.max(yoyRaw, floorPct), capPct));
+    const ntmEpsQ = r.eps_q * 4;
+    const dailyChgPct = (r.prev_p > 0 && r.price > 0) ? (r.price - r.prev_p) / r.prev_p * 100 : 0;
+    const intervalKey = classifyIntervalKey(r.price, r.prev_p, r.limit_down, r.limit_up);
+    const simIntervalKey = classifyIntervalKey(simEffPrice, r.prev_p, null, null);
+    return {
+      ...r, dailyChgPct, intervalKey, simIntervalKey,
+      breadthBucket: KEY_TO_EXCEL[intervalKey] || '平盤(0%)',
+      simBreadthBucket: KEY_TO_EXCEL[simIntervalKey] || '平盤(0%)',
+      mcap, prevMcap, weight, ptPerDollar, impactPts, simImpactPts, tgtPriceA,
+      simEffPrice, simMcap, simWeight, weightDiff, ntmEpsYoY, ntmEpsQ,
+      ltmPe: r.eps_4q>0?r.price/r.eps_4q:null, ntmPeYoY: ntmEpsYoY>0?r.price/ntmEpsYoY:null, ntmPeQ: ntmEpsQ>0?r.price/ntmEpsQ:null,
+      tgtLtmPeA: r.eps_4q>0?tgtPriceA/r.eps_4q:null, tgtNtmPeYoYA: ntmEpsYoY>0?tgtPriceA/ntmEpsYoY:null, tgtNtmPeQ: ntmEpsQ>0?tgtPriceA/ntmEpsQ:null,
+      simLtmPe: r.eps_4q>0?simEffPrice/r.eps_4q:null, simNtmPeYoY: ntmEpsYoY>0?simEffPrice/ntmEpsYoY:null, simNtmPeQ: ntmEpsQ>0?simEffPrice/ntmEpsQ:null,
+    };
+  });
+
+  const fillPe = (mkt, pfx) => {
+    const ml = computedRecords.filter(r => r.market === mkt);
+    let mM=0, mT=0, mS=0, mL=0, mN=0, mQ=0;
+    ml.forEach(r => { mM+=r.mcap; mT+=r.tgtPriceA*r.shares; mS+=r.simMcap; mL+=r.eps_4q*r.shares; mN+=r.ntmEpsYoY*r.shares; mQ+=r.ntmEpsQ*r.shares; });
+    const fpe = (num, den) => (num>0 && den>0) ? fmtNum(num/den,2)+'x' : 'N/A';
+    document.getElementById(pfx+'PeCurLtm').textContent = fpe(mM,mL);
+    document.getElementById(pfx+'PeCurNtm').textContent = fpe(mM,mN);
+    document.getElementById(pfx+'PeCurQ').textContent = fpe(mM,mQ);
+    document.getElementById(pfx+'PeTgtLtm').textContent = fpe(mT,mL);
+    document.getElementById(pfx+'PeTgtNtm').textContent = fpe(mT,mN);
+    document.getElementById(pfx+'PeTgtQ').textContent = fpe(mT,mQ);
+    document.getElementById(pfx+'PeSimLtm').textContent = fpe(mS,mL);
+    document.getElementById(pfx+'PeSimNtm').textContent = fpe(mS,mN);
+    document.getElementById(pfx+'PeSimQ').textContent = fpe(mS,mQ);
+
+    const indF = document.getElementById('industryFilter').value, box = document.getElementById(pfx+'IndPeBox');
+    if (indF !== 'ALL') {
+      const il = ml.filter(r => r.industry === indF);
+      if (il.length) {
+        let iM=0,iL=0,iN=0,iQ=0; il.forEach(r=>{iM+=r.mcap;iL+=r.eps_4q*r.shares;iN+=r.ntmEpsYoY*r.shares;iQ+=r.ntmEpsQ*r.shares;});
+        box.style.display = 'block';
+        box.innerHTML = `<strong>[${escHtml(mkt)} - ${escHtml(indF)}]</strong> 權重 <strong>${fmtNum(mM>0?iM/mM*100:0,2)}%</strong>｜LTM: <strong>${fpe(iM,iL)}</strong>｜NTM: <strong>${fpe(iM,iN)}</strong>｜Q*4: <strong>${fpe(iM,iQ)}</strong>`;
+      } else box.style.display = 'none';
+    } else box.style.display = 'none';
+  };
+  fillPe('上市','twse'); fillPe('上櫃','tpex');
+
+  if (activeTabId === 'tab-2') renderMarketBreadthSection();
+  if (activeTabId === 'tab-4') renderIndustrySection(twCtx, tpCtx);
+  if (activeTabId === 'tab-5') renderStockTable();
+}
+
+/* ==================== TAB 2: Market Breadth ==================== */
+function setBreadthScope(scope) {
+  activeBreadthScope = scope;
+  document.querySelectorAll('.scope-btn').forEach(b => b.classList.toggle('active', b.dataset.scope === scope));
+  renderMarketBreadthSection();
+  if (activeDrill) openDrilldown(activeDrill.key, activeDrill.label, true);
+}
+function onBreadthIndustryChange(ind) { activeBreadthIndustry = ind || 'ALL'; renderMarketBreadthSection(); if (activeDrill) openDrilldown(activeDrill.key, activeDrill.label, true); }
+function onBreadthBasisChange() { renderMarketBreadthSection(); if (activeDrill) openDrilldown(activeDrill.key, activeDrill.label, true); }
+function toggleTimelineBox() {
+  const box = document.getElementById('timelineBox');
+  const show = !box.style.display || box.style.display === 'none';
+  box.style.display = show ? 'block' : 'none';
+  if (show) renderTimelineChart();
+}
+function renderMarketBreadthSection() {
+  const basis = document.getElementById('breadthPriceBasis').value || 'ACTUAL', isSim = basis === 'SIM';
+  const pool = activeBreadthIndustry === 'ALL' ? computedRecords : computedRecords.filter(r => r.industry === activeBreadthIndustry);
+  const stats = INTERVAL_DEFS.map(d => ({ ...d, twC:0,twM:0,twA:0, tpC:0,tpM:0,tpA:0, alC:0,alM:0,alA:0 }));
+  const idxMap = new Map(stats.map((s,i)=>[s.key,i]));
+  let totTwC=0,totTwM=0,totTwA=0, totTpC=0,totTpM=0,totTpA=0;
+  pool.forEach(r => {
+    if (r.prev_p <= 0 || (isSim?r.simEffPrice:r.price) <= 0) return;
+    const s = stats[idxMap.get(isSim?r.simIntervalKey:r.intervalKey) ?? 6];
+    const mc = isSim?r.simMcap:r.mcap, amt = r.amount_yi||0;
+    if (r.market === '上櫃') { s.tpC++; s.tpM+=mc; s.tpA+=amt; totTpC++; totTpM+=mc; totTpA+=amt; }
+    else { s.twC++; s.twM+=mc; s.twA+=amt; totTwC++; totTwM+=mc; totTwA+=amt; }
+    s.alC++; s.alM+=mc; s.alA+=amt;
+  });
+  const totAlC=totTwC+totTpC, totAlM=totTwM+totTpM, totAlA=totTwA+totTpA;
+  stats.forEach(s => {
+    s.twCP=totTwC?s.twC/totTwC*100:0; s.twWP=totTwM?s.twM/totTwM*100:0;
+    s.tpCP=totTpC?s.tpC/totTpC*100:0; s.tpWP=totTpM?s.tpM/totTpM*100:0;
+    s.alCP=totAlC?s.alC/totAlC*100:0; s.alWP=totAlM?s.alM/totAlM*100:0;
+  });
+
+  const sm = {
+    a_twse: { label:'a. 上市股 (TWSE)', tc:totTwC, tm:totTwM, ta:totTwA, gc:s=>s.twC, gwp:s=>s.twWP },
+    b_tpex: { label:'b. 上櫃股 (TPEx)', tc:totTpC, tm:totTpM, ta:totTpA, gc:s=>s.tpC, gwp:s=>s.tpWP },
+    c_all: { label:'c. 上市 + 上櫃', tc:totAlC, tm:totAlM, ta:totAlA, gc:s=>s.alC, gwp:s=>s.alWP },
+  }[activeBreadthScope];
+  let upC=0,upW=0,flC=0,flW=0,dnC=0,dnW=0; const chartCounts=[], chartWeights=[];
+  stats.forEach(s => {
+    const c=sm.gc(s), w=sm.gwp(s); chartCounts.push(c); chartWeights.push(+w.toFixed(2));
+    if (s.side==='up') { upC+=c; upW+=w; } else if (s.side==='down') { dnC+=c; dnW+=w; } else { flC+=c; flW+=w; }
+  });
+  const tc=sm.tc, netC=upC-dnC, ratio=dnC?(upC/dnC).toFixed(2):(upC?'∞':'0.00');
+  document.getElementById('breadthKpiGrid').innerHTML = `
+    <div class="breadth-kpi-card k-scope"><div class="breadth-kpi-title">統計範圍：${sm.label}${activeBreadthIndustry!=='ALL'?'｜'+escHtml(activeBreadthIndustry):''}</div><div class="breadth-kpi-main">${fmtInt(tc)} 檔</div><div class="breadth-kpi-sub">總市值 ${fmtNum(sm.tm/1e8,1)} 億｜成交 ${fmtNum(sm.ta,1)} 億</div></div>
+    <div class="breadth-kpi-card up-card"><div class="breadth-kpi-title">上漲家數（含漲停 ${sm.gc(stats[12])} 檔）</div><div class="breadth-kpi-main pos">${fmtInt(upC)} 檔 (${tc?(upC/tc*100).toFixed(1):'0.0'}%)</div><div class="breadth-kpi-sub pos">上漲市值權重：${upW.toFixed(2)}%</div></div>
+    <div class="breadth-kpi-card flat-card"><div class="breadth-kpi-title">平盤家數（0.00%）</div><div class="breadth-kpi-main">${fmtInt(flC)} 檔 (${tc?(flC/tc*100).toFixed(1):'0.0'}%)</div><div class="breadth-kpi-sub">平盤市值權重：${flW.toFixed(2)}%</div></div>
+    <div class="breadth-kpi-card down-card"><div class="breadth-kpi-title">下跌家數（含跌停 ${sm.gc(stats[0])} 檔）</div><div class="breadth-kpi-main neg">${fmtInt(dnC)} 檔 (${tc?(dnC/tc*100).toFixed(1):'0.0'}%)</div><div class="breadth-kpi-sub neg">下跌市值權重：${dnW.toFixed(2)}%</div></div>
+    <div class="breadth-kpi-card net-card"><div class="breadth-kpi-title">騰落淨家數 / 漲跌比</div><div class="breadth-kpi-main ${netC>0?'pos':netC<0?'neg':''}">${netC>0?'+':''}${fmtInt(netC)} 檔 (比 ${ratio})</div><div class="breadth-kpi-sub">多空權重差：${fmtSigned(upW-dnW,2,'%')}</div></div>
+  `;
+
+  let html = stats.map(s => `<tr class="${s.rowCls}">
+    <td style="font-weight:700; color:${s.side==='down'?'#15803d':s.side==='up'?'#dc2626':'#334155'};">${s.label}</td>
+    <td style="color:#475569; font-size:11.5px;">${s.desc}</td>
+    <td class="num"><strong>${fmtInt(s.twC)}</strong></td><td class="num">${s.twCP.toFixed(2)}%</td><td class="num">${fmtNum(s.twM/1e8,2)}</td><td class="num"><strong>${s.twWP.toFixed(2)}%</strong></td>
+    <td class="num"><strong>${fmtInt(s.tpC)}</strong></td><td class="num">${s.tpCP.toFixed(2)}%</td><td class="num">${fmtNum(s.tpM/1e8,2)}</td><td class="num"><strong>${s.tpWP.toFixed(2)}%</strong></td>
+    <td class="num"><strong>${fmtInt(s.alC)}</strong></td><td class="num">${s.alCP.toFixed(2)}%</td><td class="num">${fmtNum(s.alM/1e8,2)}</td><td class="num"><strong>${s.alWP.toFixed(2)}%</strong></td>
+    <td class="ctr"><button type="button" class="btn-mini" onclick="openDrilldown('${s.key}','${s.label}')">檢視個股</button></td>
+  </tr>`).join('');
+  const sumS = fn => {
+    const o={twC:0,twCP:0,twM:0,twWP:0,tpC:0,tpCP:0,tpM:0,tpWP:0,alC:0,alCP:0,alM:0,alWP:0};
+    stats.filter(fn).forEach(s=>{for(const k in o) o[k]+=s[k];}); return o;
+  };
+  [['下跌總計 (含跌停)','跌停至 -2%~0% 加總','row-subtotal',sumS(s=>s.side==='down'),'—'],
+   ['平盤總計 (0%)','漲跌幅 = 0.00%','row-subtotal',sumS(s=>s.side==='flat'),'—'],
+   ['上漲總計 (含漲停)','0%~+2% 至漲停 加總','row-subtotal',sumS(s=>s.side==='up'),'—'],
+   ['全體合計 (100% 校驗)','跌停至漲停全部 13 區間','row-grandtotal',sumS(()=>true),`<button type="button" class="btn-mini" onclick="openDrilldown('ALL','全部區間')">全部個股</button>`]
+  ].forEach(([t,desc,cls,d,b]) => {
+    html += `<tr class="${cls}"><td>${t}</td><td style="font-weight:400; color:#475569;">${desc}</td>
+      <td class="num">${fmtInt(d.twC)}</td><td class="num">${d.twCP.toFixed(2)}%</td><td class="num">${fmtNum(d.twM/1e8,2)}</td><td class="num">${d.twWP.toFixed(2)}%</td>
+      <td class="num">${fmtInt(d.tpC)}</td><td class="num">${d.tpCP.toFixed(2)}%</td><td class="num">${fmtNum(d.tpM/1e8,2)}</td><td class="num">${d.tpWP.toFixed(2)}%</td>
+      <td class="num">${fmtInt(d.alC)}</td><td class="num">${d.alCP.toFixed(2)}%</td><td class="num">${fmtNum(d.alM/1e8,2)}</td><td class="num">${d.alWP.toFixed(2)}%</td>
+      <td class="ctr">${b}</td></tr>`;
+  });
+  document.getElementById('breadthTbody').innerHTML = html;
+
+  if (typeof Chart !== 'undefined') {
+    const labels = stats.map(s=>s.label), colors = stats.map(s=>s.color);
+    if (breadthChartObj) {
+      breadthChartObj.data.labels = labels; breadthChartObj.data.datasets[0].data = chartWeights; breadthChartObj.data.datasets[1].data = chartCounts; breadthChartObj.update('none');
+    } else {
+      breadthChartObj = new Chart(document.getElementById('breadthChart').getContext('2d'), {
+        type: 'bar',
+        data: { labels, datasets: [
+          { type:'line', label:'市值權重 (%)', data:chartWeights, borderColor:'#1d4ed8', backgroundColor:'#1d4ed8', borderWidth:2.2, pointRadius:3.5, tension:0.22, yAxisID:'yR', order:1 },
+          { type:'bar', label:'家數 (檔)', data:chartCounts, backgroundColor:colors, borderColor:'#64748b', borderWidth:0.5, yAxisID:'yL', order:2 }
+        ]},
+        options: {
+          responsive:true, maintainAspectRatio:false, animation:{duration:150}, interaction:{mode:'index',intersect:false},
+          onClick:(evt,el)=>{ if(el.length){ const d=INTERVAL_DEFS[el[0].index]; if(d) openDrilldown(d.key,d.label); } },
+          plugins:{legend:{display:false}},
+          scales:{ yL:{position:'left',beginAtZero:true,title:{display:true,text:'家數 (檔)'}}, yR:{position:'right',beginAtZero:true,grid:{drawOnChartArea:false},title:{display:true,text:'市值權重 (%)'}} }
+        }
+      });
+    }
+  }
+  renderTimelineChart();
+}
+function renderTimelineChart() {
+  const box = document.getElementById('timelineBox');
+  if (!box || box.style.display === 'none' || typeof Chart === 'undefined') return;
+  const labels = latestHistory.map(p=>p.time), netArr = latestHistory.map(p=>p[activeBreadthScope]?.net||0), spdArr = latestHistory.map(p=>p[activeBreadthScope]?.w_spread||0);
+  if (timelineChartObj) {
+    timelineChartObj.data.labels = labels; timelineChartObj.data.datasets[0].data = netArr; timelineChartObj.data.datasets[1].data = spdArr; timelineChartObj.update('none'); return;
+  }
+  timelineChartObj = new Chart(document.getElementById('timelineChart').getContext('2d'), {
+    type:'line',
+    data:{ labels, datasets:[
+      { label:'騰落淨家數', data:netArr, borderColor:'#dc2626', backgroundColor:'rgba(220,38,38,0.08)', borderWidth:2, pointRadius:2, tension:0.2, yAxisID:'yNet' },
+      { label:'多空權重差 (%)', data:spdArr, borderColor:'#2563eb', backgroundColor:'rgba(37,99,235,0.08)', borderWidth:2, pointRadius:2, tension:0.2, yAxisID:'ySpd' }
+    ]},
+    options:{ responsive:true, maintainAspectRatio:false, animation:{duration:120}, interaction:{mode:'index',intersect:false}, plugins:{legend:{display:false}},
+      scales:{ yNet:{position:'left',title:{display:true,text:'騰落淨家數 (檔)'}}, ySpd:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'多空權重差 (%)'}} } }
+  });
+}
+
+function openDrilldown(intervalKey, intervalLabel, silent=false) {
+  activeDrill = { key: intervalKey, label: intervalLabel };
+  const isSim = document.getElementById('breadthPriceBasis').value === 'SIM';
+  const box = document.getElementById('drillBox'); box.style.display = 'block';
+  let pool = activeBreadthIndustry === 'ALL' ? computedRecords : computedRecords.filter(r => r.industry === activeBreadthIndustry);
+  if (activeBreadthScope === 'a_twse') pool = pool.filter(r => r.market === '上市');
+  else if (activeBreadthScope === 'b_tpex') pool = pool.filter(r => r.market === '上櫃');
+  const totM = pool.reduce((a,r)=>a+(isSim?r.simMcap:r.mcap),0);
+  activeDrillStocks = pool.filter(r => intervalKey==='ALL' || (isSim?r.simIntervalKey:r.intervalKey)===intervalKey).map(r => {
+    const p = isSim?r.simEffPrice:r.price, mc = isSim?r.simMcap:r.mcap;
+    return {
+      market:r.market, code:r.code, name:r.name, industry:r.industry, price:p, prev_p:r.prev_p,
+      pct:r.prev_p>0?(p-r.prev_p)/r.prev_p*100:0,
+      impactPts: isSim ? r.simImpactPts : r.impactPts,
+      vol:r.vol, amount_yi:r.amount_yi, mcap_yi:mc/1e8, weight_pct:totM>0?mc/totM*100:0
+    };
+  });
+  const sLbl = activeBreadthScope==='a_twse'?'a. 上市股':(activeBreadthScope==='b_tpex'?'b. 上櫃股':'c. 上市+上櫃');
+  document.getElementById('drillTitle').textContent = `明細聯動｜${sLbl}｜${activeBreadthIndustry==='ALL'?'全部產業':activeBreadthIndustry}｜區間【${intervalLabel}】共 ${activeDrillStocks.length} 檔`;
+  renderDrillRows();
+  if (!silent) box.scrollIntoView({ behavior:'smooth', block:'nearest' });
+}
+function sortDrill(k) {
+  if (drillSortKey === k) drillSortAsc = !drillSortAsc;
+  else { drillSortKey = k; drillSortAsc = ['market','code','name','industry'].includes(k); }
+  renderDrillRows();
+}
+function renderDrillRows() {
+  const q = (document.getElementById('drillSearch').value||'').trim().toLowerCase();
+  let rows = q ? activeDrillStocks.filter(s=>s.code.toLowerCase().includes(q)||s.name.toLowerCase().includes(q)||s.industry.toLowerCase().includes(q)) : activeDrillStocks;
+  rows = [...rows].sort((a,b) => {
+    const va=a[drillSortKey], vb=b[drillSortKey];
+    if (typeof va==='string' || typeof vb==='string') return drillSortAsc?String(va).localeCompare(String(vb),'zh-Hant'):String(vb).localeCompare(String(va),'zh-Hant');
+    return drillSortAsc ? va-vb : vb-va;
+  });
+  const showTag = activeBreadthScope === 'c_all';
+  document.getElementById('drillTbody').innerHTML = rows.slice(0,500).map(s => {
+    const col = s.pct>0.001?'#dc2626':(s.pct<-0.001?'#16a34a':'#475569');
+    const iCol = s.impactPts>0.0005?'#dc2626':(s.impactPts<-0.0005?'#16a34a':'#475569');
+    const mTag = showTag ? ` <span style="font-size:10px;color:#64748b;">(${escHtml(s.market)})</span>` : '';
+    const ySym = s.market==='上櫃'?`${s.code}.TWO`:`${s.code}.TW`;
+    return `<tr>
+      <td class="ctr">${escHtml(s.market)}</td>
+      <td class="ctr"><a class="stock-link" href="https://tw.stock.yahoo.com/quote/${encodeURIComponent(ySym)}" target="_blank" rel="noopener">${escHtml(s.code)}</a></td>
+      <td class="ctr"><button type="button" class="btn-mini" onclick="openBranchForStock('${escHtml(s.code)}')">分點</button></td>
+      <td>${escHtml(s.name)}</td><td>${escHtml(s.industry)}</td>
+      <td class="num"><strong>${fmtNum(s.price,2)}</strong></td><td class="num">${fmtNum(s.prev_p,2)}</td>
+      <td class="num" style="color:${col};font-weight:700;">${fmtSigned(s.pct,2,'%')}</td>
+      <td class="num" style="color:${iCol};font-weight:700;">${fmtSigned(s.impactPts,2)}${mTag}</td>
+      <td class="num">${fmtInt(s.vol)}</td><td class="num">${fmtNum(s.amount_yi,2)}</td>
+      <td class="num">${fmtNum(s.mcap_yi,2)}</td><td class="num"><strong>${s.weight_pct.toFixed(4)}%</strong></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="13" class="ctr" style="padding:12px;color:#64748b;">此區間目前無符合條件之個股</td></tr>`;
+}
+function closeDrilldown() { activeDrill=null; document.getElementById('drillBox').style.display='none'; }
+function syncDrillToDetailTable() {
+  if (!activeDrill) return;
+  document.getElementById('breadthBucketFilter').value = activeDrill.key==='ALL'?'ALL':(KEY_TO_EXCEL[activeDrill.key]||'ALL');
+  document.getElementById('marketFilter').value = activeBreadthScope==='a_twse'?'上市':(activeBreadthScope==='b_tpex'?'上櫃':'ALL');
+  populateIndustryDropdown();
+  if (activeBreadthIndustry !== 'ALL') document.getElementById('industryFilter').value = activeBreadthIndustry;
+  switchTab('tab-5');
+}
+
+/* ==================== TAB 4: Industry Breakdown ==================== */
+function sortIndustry(key) {
+  if (indSortState.key === key) indSortState.dir = indSortState.dir === 'desc' ? 'asc' : 'desc';
+  else { indSortState.key = key; indSortState.dir = key === 'industry' ? 'asc' : 'desc'; }
+  if (lastTwseCtx && lastTpexCtx) renderIndustrySection(lastTwseCtx, lastTpexCtx);
+}
+function renderIndustrySection(twseCtx, tpexCtx) {
+  const indMkt = document.getElementById('indMarketSelect').value;
+  const ctx = indMkt === '上櫃' ? tpexCtx : twseCtx;
+  document.getElementById('thIndWeightLbl').textContent = `佔${indMkt}權重比`;
+  document.getElementById('thIndImpactLbl').textContent = `即時影響${indMkt}(點)`;
+  document.getElementById('thIndSimWeightLbl').textContent = `S2模擬後${indMkt}權重`;
+
+  const map = new Map();
+  computedRecords.filter(r => r.market === indMkt).forEach(r => {
+    if (!map.has(r.industry)) map.set(r.industry, { industry:r.industry, count:0, mcap:0, prevMcap:0, simMcap:0, tgtMcap:0, impactPts:0, ltmE:0, ntmE:0, qE:0 });
+    const g = map.get(r.industry);
+    g.count++; g.mcap+=r.mcap; g.prevMcap+=(r.prevMcap||0); g.simMcap+=r.simMcap; g.tgtMcap+=r.tgtPriceA*r.shares; g.impactPts+=r.impactPts;
+    g.ltmE+=r.eps_4q*r.shares; g.ntmE+=r.ntmEpsYoY*r.shares; g.qE+=r.ntmEpsQ*r.shares;
+  });
+  const calcPe = (m, e) => (m > 0 && e > 0) ? m / e : null;
+  const rawGroups = Array.from(map.values()).map(g => {
+    const weight = ctx.totMcap > 0 ? g.mcap / ctx.totMcap * 100 : 0;
+    const chgPct = g.prevMcap > 0 ? ((g.mcap - g.prevMcap) / g.prevMcap) * 100 : 0;
+    const simWeight = ctx.simTotMcap > 0 ? g.simMcap / ctx.simTotMcap * 100 : 0;
+    const weightDiff = simWeight - weight;
+    return {
+      ...g, weight, chgPct, simWeight, weightDiff,
+      ltmPe: calcPe(g.mcap, g.ltmE), ntmPe: calcPe(g.mcap, g.ntmE), q4Pe: calcPe(g.mcap, g.qE),
+      s1LtmPe: calcPe(g.tgtMcap, g.ltmE), s2LtmPe: calcPe(g.simMcap, g.ltmE),
+    };
+  });
+  const chartGroups = [...rawGroups].sort((a, b) => b.mcap - a.mcap);
+  const k = indSortState.key, mult = indSortState.dir === 'asc' ? 1 : -1;
+  const groups = [...rawGroups].sort((a, b) => {
+    const va = a[k], vb = b[k];
+    if (va === null || va === undefined) return 1;
+    if (vb === null || vb === undefined) return -1;
+    if (typeof va === 'string') return va.localeCompare(vb, 'zh-Hant') * mult;
+    return (va - vb) * mult;
+  });
+  document.querySelectorAll('#industryTable th[data-ind-sort] .sort-ind').forEach(el => {
+    const th = el.closest('th');
+    el.textContent = (th && th.dataset.indSort === indSortState.key) ? (indSortState.dir === 'asc' ? '▲' : '▼') : '↕';
+  });
+  const fpe = (m,e) => (m>0 && e>0) ? fmtNum(m/e,2)+'x' : 'N/A';
+
+  document.getElementById('industryTbody').innerHTML = groups.map(g => {
+    return `<tr style="cursor:pointer;" onclick="selectIndustryFromTable('${escHtml(indMkt)}','${escHtml(g.industry)}')">
+      <td class="ctr"><strong>${escHtml(g.industry)}</strong></td>
+      <td class="num">${g.count}</td>
+      <td class="num">${fmtNum(g.mcap/1e8,2)}</td>
+      <td class="num"><strong>${fmtNum(g.weight,2)}%</strong></td>
+      <td class="num ${g.chgPct>0.005?'pos':g.chgPct<-0.005?'neg':''}"><strong>${fmtSigned(g.chgPct,2,'%')}</strong></td>
+      <td class="num ${g.impactPts>0.005?'pos':g.impactPts<-0.005?'neg':''}"><strong>${fmtSigned(g.impactPts,2)}</strong></td>
+      <td class="num">${fmtNum(g.simWeight,2)}%</td>
+      <td class="num ${g.weightDiff>0.0001?'pos':g.weightDiff<-0.0001?'neg':''}">${fmtSigned(g.weightDiff,2,'%')}</td>
+      <td class="num">${fmtNum(g.ltmE/1e8,2)}</td>
+      <td class="num">${fpe(g.mcap,g.ltmE)}</td><td class="num">${fpe(g.mcap,g.ntmE)}</td><td class="num">${fpe(g.mcap,g.qE)}</td>
+      <td class="num">${fpe(g.tgtMcap,g.ltmE)}</td><td class="num">${fpe(g.simMcap,g.ltmE)}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="14" class="ctr" style="padding:12px;color:#64748b;">尚無「${escHtml(indMkt)}」資料</td></tr>`;
+
+  if (groups.length) {
+    let tCnt=0,tM=0,tPrevM=0,tS=0,tT=0,tI=0,tL=0,tN=0,tQ=0;
+    groups.forEach(g=>{tCnt+=g.count;tM+=g.mcap;tPrevM+=g.prevMcap;tS+=g.simMcap;tT+=g.tgtMcap;tI+=g.impactPts;tL+=g.ltmE;tN+=g.ntmE;tQ+=g.qE;});
+    const tChgPct = tPrevM > 0 ? ((tM - tPrevM) / tPrevM) * 100 : 0;
+    document.getElementById('industryTfoot').innerHTML = `<tr class="row-grandtotal">
+      <td class="ctr">${escHtml(indMkt)}合計 / 整體</td><td class="num">${tCnt}</td><td class="num">${fmtNum(tM/1e8,2)}</td>
+      <td class="num">100.00%</td>
+      <td class="num ${tChgPct>0.005?'pos':tChgPct<-0.005?'neg':''}">${fmtSigned(tChgPct,2,'%')}</td>
+      <td class="num ${tI>0.005?'pos':tI<-0.005?'neg':''}">${fmtSigned(tI,2)}</td>
+      <td class="num">100.00%</td><td class="num">0.00%</td><td class="num">${fmtNum(tL/1e8,2)}</td>
+      <td class="num">${fpe(tM,tL)}</td><td class="num">${fpe(tM,tN)}</td><td class="num">${fpe(tM,tQ)}</td>
+      <td class="num">${fpe(tT,tL)}</td><td class="num">${fpe(tS,tL)}</td>
+    </tr>`;
+  } else document.getElementById('industryTfoot').innerHTML = '';
+
+  if (typeof Chart === 'undefined') return;
+  const top15 = chartGroups.slice(0,15);
+  if (industryChartObj) industryChartObj.destroy();
+  industryChartObj = new Chart(document.getElementById('industryChart').getContext('2d'), {
+    type:'bar',
+    data:{
+      labels: top15.map(g=>g.industry),
+      datasets:[
+        { label:`佔${indMkt}權重 (%)`, data:top15.map(g=>ctx.totMcap>0?+((g.mcap/ctx.totMcap)*100).toFixed(2):0), backgroundColor:indMkt==='上櫃'?'rgba(131,24,67,0.82)':'rgba(27,54,93,0.82)', yAxisID:'yW', order:2 },
+        { label:'LTM PE (倍)', data:top15.map(g=>(g.ltmE>0 && g.mcap/g.ltmE<150)?+(g.mcap/g.ltmE).toFixed(2):null), type:'line', borderColor:'#dc2626', backgroundColor:'#dc2626', tension:0.25, yAxisID:'yP', order:1 },
+        { label:'Q*4 PE (倍)', data:top15.map(g=>(g.qE>0 && g.mcap/g.qE<150)?+(g.mcap/g.qE).toFixed(2):null), type:'line', borderColor:'#0d9488', backgroundColor:'#0d9488', tension:0.25, yAxisID:'yP', order:0 }
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false, interaction:{mode:'index',intersect:false},
+      plugins:{title:{display:true,text:`【${indMkt}市場】前 15 大產業：市值權重 (%) 與 整體 PE 對照`,font:{size:13,weight:'bold'}}},
+      scales:{ yW:{position:'left',title:{display:true,text:`佔${indMkt}權重 (%)`}}, yP:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'產業 PE (倍)'}} }
+    }
+  });
+}
+function selectIndustryFromTable(mkt, ind) {
+  document.getElementById('marketFilter').value = mkt;
+  populateIndustryDropdown();
+  document.getElementById('industryFilter').value = ind;
+  switchTab('tab-5');
+}
+
+/* ==================== TAB 5: Stock Detail Table (Streamlined) ==================== */
+function sortBy(key) {
+  if (sortState.key === key) sortState.dir = sortState.dir === 'desc' ? 'asc' : 'desc';
+  else { sortState.key = key; sortState.dir = ['code','name','industry','market'].includes(key)?'asc':'desc'; }
+  renderStockTable();
+}
+function renderStockTable() {
+  const mktF = document.getElementById('marketFilter').value;
+  const indF = document.getElementById('industryFilter').value;
+  const kw = document.getElementById('searchInput').value.trim().toLowerCase();
+  const bF = document.getElementById('breadthBucketFilter').value;
+  const peM = document.getElementById('peModeFilter').value;
+  const lim = parseInt(document.getElementById('limitSelect').value, 10) || 150;
+  const basis = document.getElementById('breadthPriceBasis').value || 'ACTUAL';
+
+  let list = computedRecords;
+  if (mktF !== 'ALL') list = list.filter(r => r.market === mktF);
+  if (indF !== 'ALL') list = list.filter(r => r.industry === indF);
+  if (bF !== 'ALL') list = list.filter(r => (basis==='SIM'?r.simBreadthBucket:r.breadthBucket) === bF);
+  if (kw) list = list.filter(r => r.code.toLowerCase().includes(kw) || r.name.toLowerCase().includes(kw) || r.industry.toLowerCase().includes(kw));
+  if (peM === 'POS_LTM') list = list.filter(r => r.ltmPe !== null && r.ltmPe > 0);
+  else if (peM === 'LOW_NTM') list = list.filter(r => r.ntmPeQ !== null && r.ntmPeQ > 0 && r.ntmPeQ < 15);
+  else if (peM === 'SIM_ONLY') list = list.filter(r => r.sim_p !== null && !isNaN(r.sim_p));
+
+  const k = sortState.key, mult = sortState.dir === 'asc' ? 1 : -1;
+  list = [...list].sort((a,b) => {
+    const va=a[k], vb=b[k];
+    if (va===null||va===undefined) return 1; if (vb===null||vb===undefined) return -1;
+    if (typeof va === 'string') return va.localeCompare(vb, 'zh-Hant') * mult;
+    return (va - vb) * mult;
+  });
+  const shown = list.slice(0, lim);
+  document.getElementById('tableCountInfo').textContent = `顯示 ${shown.length} / 符合條件 ${list.length} 檔`;
+  const fx = v => v !== null ? fmtNum(v,2)+'x' : 'N/A';
+
+  document.getElementById('stockTbody').innerHTML = shown.map(r => `<tr>
+    <td class="ctr"><span class="badge ${r.market==='上市'?'badge-twse':'badge-tpex'}">${escHtml(r.market)}</span></td>
+    <td class="ctr"><strong>${escHtml(r.code)}</strong></td>
+    <td class="ctr"><button type="button" class="btn-mini" onclick="openBranchForStock('${escHtml(r.code)}')">分點</button></td>
+    <td class="ctr">${escHtml(r.name)}</td><td class="ctr">${escHtml(r.industry)}</td>
+    <td class="num"><strong>${fmtNum(r.price,2)}</strong></td>
+    <td class="num ${r.dailyChgPct>0.0001?'pos':r.dailyChgPct<-0.0001?'neg':''}"><strong>${fmtSigned(r.dailyChgPct,2,'%')}</strong></td>
+    <td class="num">${fmtInt(r.vol)}</td><td class="num">${fmtNum(r.amount_yi,2)}</td>
+    <td class="num">${fmtInt(r.shares/1000)}</td><td class="num">${fmtNum(r.mcap/1e8,2)}</td>
+    <td class="num"><strong>${fmtNum(r.weight,3)}%</strong></td><td class="num">${fmtNum(r.ptPerDollar,3)}</td>
+    <td class="num">${fmtNum(r.tgtPriceA,2)}</td>
+    <td class="num"><input type="number" class="tbl-inp" value="${r.sim_p!==null?r.sim_p:''}" placeholder="原價" step="0.5" onchange="updateStockSim('${escHtml(r.code)}','${escHtml(r.market)}',this.value)"></td>
+    <td class="num">${fmtNum(r.simWeight,3)}%</td>
+    <td class="num ${r.weightDiff>0.0001?'pos':r.weightDiff<-0.0001?'neg':''}">${fmtSigned(r.weightDiff,3,'%')}</td>
+    <td class="num">${fmtNum(r.eps_q,2)}</td><td class="num">${fmtNum(r.eps_4q,2)}</td>
+    <td class="num">${r.rev_yoy!==null?fmtNum(r.rev_yoy,1)+'%':'-'}</td>
+    <td class="num"><input type="number" class="tbl-inp" value="${r.custom_ntm_eps!==null?r.custom_ntm_eps:''}" placeholder="自動" step="0.1" onchange="updateCustomNtmEps('${escHtml(r.code)}','${escHtml(r.market)}',this.value)"></td>
+    <td class="num">${fmtNum(r.ntmEpsYoY,2)}</td><td class="num">${fmtNum(r.ntmEpsQ,2)}</td>
+    <td class="num">${fx(r.ltmPe)}</td><td class="num">${fx(r.ntmPeYoY)}</td><td class="num">${fx(r.ntmPeQ)}</td>
+    <td class="num">${fx(r.tgtLtmPeA)}</td><td class="num">${fx(r.tgtNtmPeYoYA)}</td><td class="num">${fx(r.tgtNtmPeQ)}</td>
+    <td class="num">${fx(r.simLtmPe)}</td><td class="num">${fx(r.simNtmPeYoY)}</td><td class="num">${fx(r.simNtmPeQ)}</td>
+    <td class="ctr" style="color:#64748b;font-size:11px;">${escHtml(r.trade_time||'')}</td>
+  </tr>`).join('');
+}
+
+function updateStockSim(code, market, val) {
+  const k = `${market}_${code}`, t = String(val).trim(), p = t===''?null:parseFloat(t);
+  userSimOverrides.set(k, { ...(userSimOverrides.get(k)||{}), sim_p: p });
+  const r = allRecords.find(x => x.code===code && x.market===market); if (r) r.sim_p = p; recalcAll();
+}
+function updateCustomNtmEps(code, market, val) {
+  const k = `${market}_${code}`, t = String(val).trim(), p = t===''?null:parseFloat(t);
+  userSimOverrides.set(k, { ...(userSimOverrides.get(k)||{}), custom_ntm_eps: p });
+  const r = allRecords.find(x => x.code===code && x.market===market); if (r) r.custom_ntm_eps = p; recalcAll();
+}
+function applyDemoSim() {
+  [['2330','上市'],['2454','上市']].forEach(([cd,mk]) => {
+    const r = allRecords.find(x=>x.code===cd && x.market===mk);
+    if (r) { const p = Math.round(r.price*1.05); r.sim_p = p; userSimOverrides.set(`${mk}_${cd}`, { ...(userSimOverrides.get(`${mk}_${cd}`)||{}), sim_p: p }); }
+  });
+  recalcAll();
+}
+function clearAllSim() { userSimOverrides.forEach(v=>v.sim_p=null); allRecords.forEach(r=>r.sim_p=null); recalcAll(); }
+
+/* ==================== TAB 3: Broker Branch ==================== */
+function setBranchUnit(u) {
+  currentBranchUnit = u==='amt'?'amt':'lots';
+  document.getElementById('btnUnitLots').classList.toggle('active', currentBranchUnit==='lots');
+  document.getElementById('btnUnitAmt').classList.toggle('active', currentBranchUnit==='amt');
+  if (currentBranchData) renderBranchAnalysis(currentBranchData);
+}
+function openBranchForStock(code) {
+  document.getElementById('inpBranchCode').value = code;
+  switchTab('tab-3');
+  queryStockBranch();
+}
+async function queryStockBranch() {
+  const raw = String(document.getElementById('inpBranchCode').value||'').trim() || '2330';
+  const found = allRecords.find(r=>r.code===raw) || allRecords.find(r=>r.name===raw || r.name.includes(raw));
+  const code = found ? found.code : raw;
+  document.getElementById('inpBranchCode').value = code;
+  const dateVal = document.getElementById('inpBranchDate').value || marketIndices.date || '';
+  const daysVal = parseInt(document.getElementById('selBranchDays').value||'1',10) || 1;
+  const btn = document.getElementById('btnQueryBranch'), st = document.getElementById('branchStatusMsg');
+  btn.disabled = true; btn.textContent = '⏳ 查詢中...';
+  try {
+    const base = await getApiBase();
+    const resp = await fetchWithTimeout(`${base}/api/branch?code=${encodeURIComponent(code)}&date=${encodeURIComponent(dateVal)}&days=${daysVal}`, {}, 25000);
+    const data = await resp.json();
+    if (data.status !== 'ok') throw new Error(data.message || '查無分點資料');
+    currentBranchData = data; renderBranchAnalysis(data);
+    st.innerHTML = `<span style="color:#16a34a;font-weight:700;">✅ ${escHtml(data.name)} (${escHtml(data.code)})｜${escHtml(data.date_range)}｜${escHtml(data.source)}</span>`;
+  } catch (e) {
+    st.innerHTML = `<span style="color:#dc2626;font-weight:700;">❌ ${escHtml(e.message)}</span>`;
+  } finally { btn.disabled = false; btn.textContent = '🔍 查詢'; }
+}
+function renderBranchAnalysis(d) {
+  const isAmt = currentBranchUnit==='amt', sfx = isAmt?'(萬)':'(張)';
+  document.getElementById('branchStockTitle').textContent = d.name || d.code;
+  document.getElementById('branchBuyRangeTag').textContent = d.date_range ? `區間：${d.date_range}` : '';
+  document.getElementById('branchSellRangeTag').textContent = `累計 ${d.days||1} 天`;
+  const cls = d.change>0?'pos':d.change<0?'neg':'';
+  const pe=document.getElementById('bKpiPrice'); pe.textContent=d.price>0?fmtNum(d.price,2):'-'; pe.className='bkpi-val '+cls;
+  const ce=document.getElementById('bKpiChg'); ce.textContent=fmtSigned(d.change,2); ce.className='bkpi-val '+cls;
+  const pc=document.getElementById('bKpiChgPct'); pc.textContent=fmtSigned(d.change_pct,2,'%'); pc.className='bkpi-val '+cls;
+  document.getElementById('bKpiVol').textContent = fmtInt(d.vol_lots);
+  const tB=isAmt?d.top15_buy_amt_wan:d.top15_buy_lots, tS=isAmt?d.top15_sell_amt_wan:d.top15_sell_lots, nV=isAmt?d.net_diff_amt_wan:d.net_diff_lots;
+  document.getElementById('bKpiTopBuyLbl').textContent = `TOP 15 買超${sfx}`;
+  document.getElementById('bKpiTopSellLbl').textContent = `TOP 15 賣超${sfx}`;
+  document.getElementById('bKpiNetLbl').textContent = `淨差額${sfx}`;
+  document.getElementById('bKpiTopBuy').textContent = '+'+fmtInt(Math.abs(tB||0));
+  document.getElementById('bKpiTopSell').textContent = '-'+fmtInt(Math.abs(tS||0));
+  document.getElementById('bKpiNet').textContent = (nV>0?'+':'')+fmtInt(nV||0);
+  document.getElementById('bKpiNetBox').className = 'bkpi-item '+(nV>=0?'bkpi-pill-pos':'bkpi-pill-neg');
+  const conc=document.getElementById('bKpiConc'); conc.textContent=fmtSigned(d.concentration_pct||0,2,'%'); conc.className='bkpi-val '+((d.concentration_pct||0)>=0?'pos':'neg');
+  ['thBuyCol1','thSellCol1'].forEach(i=>document.getElementById(i).textContent=isAmt?'買進金額(萬)':'買進張數');
+  ['thBuyCol2','thSellCol2'].forEach(i=>document.getElementById(i).textContent=isAmt?'賣出金額(萬)':'賣出張數');
+  document.getElementById('thBuyCol3').textContent=isAmt?'買超金額(萬)':'買超張數';
+  document.getElementById('thSellCol3').textContent=isAmt?'賣超金額(萬)':'賣超張數';
+  const buys=d.buy_branches||[], sells=d.sell_branches||[];
+  const maxAbs=Math.max(1,...buys.map(x=>Math.abs(isAmt?x.net_amt_wan:x.net_lots)),...sells.map(x=>Math.abs(isAmt?x.net_amt_wan:x.net_lots)));
+  document.getElementById('branchBuyTbody').innerHTML = buys.map(it=>{
+    const bv=isAmt?it.buy_amt_wan:it.buy_lots, sv=isAmt?it.sell_amt_wan:it.sell_lots, nv=isAmt?it.net_amt_wan:it.net_lots;
+    return `<tr><td><strong>${escHtml(it.branch)}</strong></td><td class="num pos">${fmtInt(bv)}</td><td class="num neg">${fmtInt(sv)}</td><td class="num pos"><strong>+${fmtInt(Math.abs(nv))}</strong></td><td class="num">${fmtNum(it.pct,2)}%</td><td><div class="bar-track"><div class="bar-fill-buy" style="width:${Math.min(100,Math.round(Math.abs(nv)/maxAbs*100))}%"></div></div></td></tr>`;
+  }).join('');
+  document.getElementById('branchSellTbody').innerHTML = sells.map(it=>{
+    const bv=isAmt?it.buy_amt_wan:it.buy_lots, sv=isAmt?it.sell_amt_wan:it.sell_lots, nv=isAmt?it.net_amt_wan:it.net_lots;
+    return `<tr><td class="num"><div class="bar-track"><div class="bar-fill-sell" style="width:${Math.min(100,Math.round(Math.abs(nv)/maxAbs*100))}%"></div></div></td><td class="num">${fmtNum(it.pct,2)}%</td><td class="num neg"><strong>-${fmtInt(Math.abs(nv))}</strong></td><td class="num neg">${fmtInt(sv)}</td><td class="num pos">${fmtInt(bv)}</td><td class="num"><strong>${escHtml(it.branch)}</strong></td></tr>`;
+  }).join('');
+}
+
+/* ==================== Live Polling & Exports ==================== */
+async function loadInitialSnapshot() {
+  try {
+    const base = await getApiBase();
+    const r = await fetchWithTimeout(`${base}/api/snapshot`, {}, 20000);
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    isOfflineImported = false;
+    applySnapshot(await r.json(), true);
+  } catch (e) {
+    document.getElementById('apiStatusText').innerHTML = `<span style="color:#dc2626;font-weight:700;">⚠️ 未連線 V11 後端（${escHtml(e.message)}），請雙擊「啟動上市櫃即時儀表板.bat」。</span>`;
+  }
+}
+async function fetchLiveSnapshot() {
+  if (isFetchingLive) return;
+  const btn = document.getElementById('btnLiveNow'), engine = document.getElementById('selEngine').value || 'auto';
+  isFetchingLive = true; btn.disabled = true; btn.textContent = '⏳ 同步中...';
+  try {
+    const base = await getApiBase();
+    const r = await fetchWithTimeout(`${base}/api/live?engine=${encodeURIComponent(engine)}`, {}, 35000);
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    isOfflineImported = false;
+    applySnapshot(await r.json(), false);
+  } catch (e) {
+    document.getElementById('apiStatusText').innerHTML = `<span style="color:#dc2626;font-weight:700;">⚠️ 更新失敗：${escHtml(e.message)}</span>`;
+  } finally {
+    isFetchingLive = false; btn.disabled = false; btn.textContent = '⚡ 立即更新即時行情';
+    const ms = parseInt(document.getElementById('selPollMs').value, 10) || 0;
+    if (ms > 0) nextPollAt = Date.now() + ms;
+  }
+}
+async function refreshFullFundamentals() {
+  const btn = document.getElementById('btnRefreshFund');
+  btn.disabled = true; btn.textContent = '⏳ 重抓中...';
+  document.getElementById('apiStatusText').innerHTML = '<span style="color:#d97706;font-weight:700;">⏳ 正在平行重抓基本面、股利與 1Y 波動率 / Beta...</span>';
+  try {
+    const base = await getApiBase();
+    const r = await fetchWithTimeout(`${base}/api/refresh_fundamentals`, { method:'POST' }, 180000);
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    isOfflineImported = false;
+    applySnapshot(await r.json(), false);
+  } catch (e) {
+    document.getElementById('apiStatusText').innerHTML = `<span style="color:#dc2626;font-weight:700;">⚠️ 重抓失敗：${escHtml(e.message)}</span>`;
+  } finally { btn.disabled = false; btn.textContent = '🔄 重抓基本面與風險'; }
+}
+function configurePolling(ms) {
+  if (pollTimer) clearInterval(pollTimer); if (countdownTimer) clearInterval(countdownTimer);
+  pollTimer = countdownTimer = null;
+  const pill = document.getElementById('countdownPill');
+  if (ms > 0) {
+    nextPollAt = Date.now() + ms; pill.style.display = 'inline-block';
+    pollTimer = setInterval(() => { if (!isFetchingLive && !document.hidden) fetchLiveSnapshot(); }, ms);
+    countdownTimer = setInterval(() => { pill.textContent = isFetchingLive ? '同步中...' : `${Math.max(0, Math.ceil((nextPollAt-Date.now())/1000))}s 後更新`; }, 500);
+  } else pill.style.display = 'none';
+}
+document.getElementById('selPollMs').addEventListener('change', e => configurePolling(parseInt(e.target.value,10)||0));
+
+async function downloadBlobFromPost(endpoint, payload, fallbackName) {
+  const base = await ensureHealthyApiBase();
+  const resp = await fetchWithTimeout(`${base}${endpoint}`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) }, 120000);
+  if (!resp.ok) {
+    let errDetail = 'HTTP ' + resp.status;
+    try {
+      const errJson = await resp.json();
+      if (errJson && errJson.message) errDetail = errJson.message;
+    } catch (e) {}
+    throw new Error(errDetail);
+  }
+  const blob = await resp.blob(), cd = resp.headers.get('Content-Disposition') || '';
+  const mUtf = cd.match(/filename\*=UTF-8''([^;]+)/i), fname = mUtf ? decodeURIComponent(mUtf[1]) : fallbackName;
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+async function exportStyledExcel() {
+  const btn = document.getElementById('btnExportExcel');
+  btn.disabled = true; btn.textContent = '⏳ 產出報表級 Excel...';
+  try {
+    const params = {
+      twse_actual_idx: parseFloat(document.getElementById('inpTwseActualIdx').value) || marketIndices.twse_index,
+      twse_target_idx: parseFloat(document.getElementById('inpTwseTargetIdx').value) || undefined,
+      tpex_actual_idx: parseFloat(document.getElementById('inpTpexActualIdx').value) || marketIndices.tpex_index,
+      tpex_target_idx: parseFloat(document.getElementById('inpTpexTargetIdx').value) || undefined,
+      cap: (parseFloat(document.getElementById('inpCap').value)||50)/100.0,
+      floor: (parseFloat(document.getElementById('inpFloor').value)||-30)/100.0,
+    };
+    const dt = String(marketIndices.date||'').replace(/-/g,'') || 'latest';
+    const payload = isOfflineImported
+      ? { records: allRecords, indices: marketIndices, params, meta: latestMeta }
+      : { overrides: Object.fromEntries(userSimOverrides), indices: marketIndices, params, meta: latestMeta };
+    await downloadBlobFromPost('/api/export_excel', payload, `上市櫃_大盤指數與PE情境試算模型_V11_${dt}.xlsx`);
+  } catch (e) { alert('匯出 Excel 失敗：'+e.message); }
+  finally { btn.disabled = false; btn.textContent = '📊 匯出分開計算 Excel'; }
+}
+async function exportStyledBranchExcel() {
+  if (!currentBranchData) { alert('請先查詢個股分點資料後再匯出。'); return; }
+  try { await downloadBlobFromPost('/api/export_branch_excel', { branch_data: currentBranchData }, `${currentBranchData.code}_${currentBranchData.name}_分點買賣超.xlsx`); }
+  catch (e) { alert('匯出分點 Excel 失敗：'+e.message); }
+}
+function exportJSON() {
+  const blob = new Blob([JSON.stringify({ indices: marketIndices, meta: latestMeta, records: allRecords }, null, 2)], { type:'application/json;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'market_data_twse_tpex_v11.json'; a.click();
+}
+function handleFileUpload(evt) {
+  const file = evt.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  if (file.name.toLowerCase().endsWith('.json')) {
+    reader.onload = e => {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        isOfflineImported = true;
+        applySnapshot({ records: Array.isArray(parsed)?parsed:(parsed.records||[]), indices: parsed.indices||marketIndices, meta:{...latestMeta, note:`已匯入 ${file.name}`} }, false);
+      } catch (err) { alert('JSON 解析失敗：'+err.message); }
+    };
+    reader.readAsText(file, 'utf-8');
+  } else {
+    if (typeof XLSX === 'undefined') { alert('Excel 元件尚未載入完成。'); return; }
+    reader.onload = e => {
+      try {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type:'array' });
+        const targets = [];
+        if (wb.SheetNames.includes('上市個股明細')) targets.push({ name:'上市個股明細', defMkt:'上市' });
+        if (wb.SheetNames.includes('上櫃個股明細')) targets.push({ name:'上櫃個股明細', defMkt:'上櫃' });
+        if (!targets.length) targets.push({ name: wb.SheetNames[0], defMkt:'上市' });
+        const combined = [];
+        targets.forEach(sh => {
+          const ws = wb.Sheets[sh.name], first = ws['A1']?String(ws['A1'].v):'';
+          XLSX.utils.sheet_to_json(ws, { range: first.includes('合計')?1:0, defval:null }).filter(r=>r['代碼']).forEach(r => {
+            combined.push({
+              market: String(r['市場別']||sh.defMkt).trim(), code: String(r['代碼']).trim(),
+              name: String(r['商品']||r['名稱']||'').trim(), industry: String(r['產業別']||r['產業']||'其他').trim(),
+              vol: Number(r['總量(張)']||r['總量'])||0, amount_yi: Number(r['成交額(億)'])||0,
+              price: Number(r['成交'])||0, prev_p: Number(r['昨收'])||0,
+              rev_m: String(r['營收月份']||''), rev: r['營收(百萬)']!=null?Number(r['營收(百萬)']):null,
+              rev_mom: r['營收MoM%']!=null?Number(r['營收MoM%']):null, rev_yoy: r['營收年增率%']!=null?Number(r['營收年增率%']):null,
+              fin_q: String(r['財報期別']||''), eps_q: Number(r['盈餘(單)'])||0, eps_4q: Number(r['盈餘(4)'])||0,
+              div_period: String(r['股利期別']||''), cash_div: r['現金股利(元)']!=null?Number(r['現金股利(元)']):null, div_y: r['殖利率%']!=null?Number(r['殖利率%']):null,
+              hv_1y: r['年化波動率(1Y)%']!=null?Number(r['年化波動率(1Y)%']):null, hv_60d: r['年化波動率(60D)%']!=null?Number(r['年化波動率(60D)%']):null,
+              beta: r['Beta(1Y vs 加權)']!=null?Number(r['Beta(1Y vs 加權)']):(r['Beta(1Y vs 櫃買)']!=null?Number(r['Beta(1Y vs 櫃買)']):null),
+              shares: Number(r['發行股數(股)']||r['股數'])||0,
+              sim_p: r['S2輸入:自訂模擬股價']!=null?Number(r['S2輸入:自訂模擬股價']):(r['Q4輸入:自訂模擬股價']!=null?Number(r['Q4輸入:自訂模擬股價']):null),
+              custom_ntm_eps: r['自訂NTM EPS(選填)']!=null?Number(r['自訂NTM EPS(選填)']):null,
+            });
+          });
+        });
+        isOfflineImported = true;
+        applySnapshot({ records: combined, indices: marketIndices, meta:{...latestMeta, note:`已匯入 ${combined.length} 檔`} }, false);
+      } catch (err) { alert('Excel 解析失敗：'+err.message); }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => loadInitialSnapshot());
+</script>
+</body>
+</html>
