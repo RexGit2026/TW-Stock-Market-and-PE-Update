@@ -446,6 +446,17 @@
   footer.glossary-footer .g-grid { display: flex; flex-wrap: wrap; gap: 6px 26px; }
   footer.glossary-footer .g-item strong { color: var(--navy); }
 
+  .workspace.is-pe-trend-mode .param-strip,
+  .workspace.is-pe-trend-mode footer.glossary-footer { display: none; }
+  .workspace.is-pe-trend-mode .tab-container { padding: 0; flex: 1; display: flex; flex-direction: column; }
+  #tab-6.active { display: flex; flex-direction: column; flex: 1; }
+  .pe-trend-iframe { width: 100%; flex: 1; min-height: calc(100vh - 54px); border: none; display: block; background: #f1f5f9; }
+  .btn-pe-mini {
+    background: #ecfdf5; color: #047857; border: 1px solid #6ee7b7; border-radius: 4px;
+    padding: 2px 6px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit; margin-left: 3px;
+  }
+  .btn-pe-mini:hover { background: #059669; color: #fff; }
+
   /* Responsive Sidebar */
   @media (max-width: 900px) {
     aside.sidebar { position: fixed; left: -270px; transition: left 0.2s ease; }
@@ -481,6 +492,9 @@
       </button>
       <button type="button" class="nav-item" data-tab="tab-5" onclick="switchTab('tab-5')">
         <span class="nav-num">5</span><span>上市櫃個股明細與試算</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="tab-6" onclick="switchTab('tab-6')">
+        <span class="nav-num">6</span><span>台美股 PE 趨勢</span>
       </button>
     </nav>
 
@@ -714,7 +728,7 @@
                 <tr>
                   <th class="ctr" onclick="sortDrill('market')">市場 ⇅</th>
                   <th class="ctr" onclick="sortDrill('code')">代碼 ⇅</th>
-                  <th class="ctr">分點</th>
+                  <th class="ctr">分析</th>
                   <th onclick="sortDrill('name')">名稱 ⇅</th>
                   <th onclick="sortDrill('industry')">產業別 ⇅</th>
                   <th class="num" onclick="sortDrill('price')">現價 ⇅</th>
@@ -888,7 +902,7 @@
                 <tr>
                   <th onclick="sortBy('market')">市場 ↕</th>
                   <th onclick="sortBy('code')">代碼 ↕</th>
-                  <th class="ctr">分點</th>
+                  <th class="ctr">分析</th>
                   <th onclick="sortBy('name')">商品 ↕</th>
                   <th onclick="sortBy('industry')">產業別 ↕</th>
                   <th class="num" onclick="sortBy('price')">成交價 ↕</th>
@@ -925,6 +939,11 @@
             </table>
           </div>
         </div>
+      </section>
+
+      <!-- ==================== TAB 6: 台美股 PE 趨勢 ==================== -->
+      <section id="tab-6" class="tab-view">
+        <iframe id="peTrendFrame" class="pe-trend-iframe" data-src="/pe_trend/" title="台美股 PE 趨勢終端"></iframe>
       </section>
     </div>
 
@@ -988,17 +1007,57 @@ let timelineChartObj = null;
 let industryChartObj = null;
 let pollTimer = null, countdownTimer = null, nextPollAt = 0, isFetchingLive = false, apiBaseCache = '';
 let currentBranchUnit = 'lots', currentBranchData = null;
+let peTrendReady = false, pendingPeTrendStock = null;
 
 function escHtml(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function fmtNum(v, d=2) { return (v===null||v===undefined||isNaN(v)||!isFinite(v)) ? 'N/A' : Number(v).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d}); }
 function fmtInt(v) { return (v===null||v===undefined||isNaN(v)||!isFinite(v)) ? 'N/A' : Math.round(Number(v)).toLocaleString('zh-TW'); }
 function fmtSigned(v, d=2, sfx='') { return (v===null||v===undefined||isNaN(v)||!isFinite(v)) ? 'N/A' : ((Number(v)>0?'+':'')+fmtNum(v,d)+sfx); }
 
+function ensurePeTrendFrameLoaded() {
+  const frame = document.getElementById('peTrendFrame');
+  if (frame && !frame.getAttribute('src') && frame.dataset.src) {
+    frame.src = frame.dataset.src;
+  }
+  return frame;
+}
+function postFocusToPeTrend(payload) {
+  const frame = ensurePeTrendFrameLoaded();
+  if (!frame || !frame.contentWindow) return;
+  if (peTrendReady) {
+    frame.contentWindow.postMessage({ type: 'FOCUS_STOCK', ...payload }, window.location.origin);
+  } else {
+    pendingPeTrendStock = payload;
+  }
+}
+function openPeTrendForStock(code, name='', industry='') {
+  const payload = { code: String(code || '').trim(), name: String(name || '').trim(), industry: String(industry || '').trim() };
+  switchTab('tab-6');
+  postFocusToPeTrend(payload);
+}
+window.addEventListener('message', ev => {
+  if (ev.origin !== window.location.origin) return;
+  if (ev.data && ev.data.type === 'PE_TREND_READY') {
+    peTrendReady = true;
+    if (pendingPeTrendStock) {
+      const p = pendingPeTrendStock;
+      pendingPeTrendStock = null;
+      postFocusToPeTrend(p);
+    }
+  }
+});
+
 function switchTab(tabId) {
   activeTabId = tabId;
   document.querySelectorAll('section.tab-view').forEach(s => s.classList.toggle('active', s.id === tabId));
   document.querySelectorAll('button.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+  const ws = document.querySelector('.workspace');
+  if (ws) ws.classList.toggle('is-pe-trend-mode', tabId === 'tab-6');
   document.getElementById('sidebar').classList.remove('open');
+  if (tabId === 'tab-6') {
+    ensurePeTrendFrameLoaded();
+    return;
+  }
   // Ensure Chart.js canvases inside newly shown tab draw at proper size
   requestAnimationFrame(() => {
     if (tabId === 'tab-2') { renderMarketBreadthSection(); if (breadthChartObj) breadthChartObj.resize(); if (timelineChartObj) timelineChartObj.resize(); }
@@ -1460,7 +1519,7 @@ function renderDrillRows() {
     return `<tr>
       <td class="ctr">${escHtml(s.market)}</td>
       <td class="ctr"><a class="stock-link" href="https://tw.stock.yahoo.com/quote/${encodeURIComponent(ySym)}" target="_blank" rel="noopener">${escHtml(s.code)}</a></td>
-      <td class="ctr"><button type="button" class="btn-mini" onclick="openBranchForStock('${escHtml(s.code)}')">分點</button></td>
+      <td class="ctr"><button type="button" class="btn-mini" onclick="openBranchForStock('${escHtml(s.code)}')">分點</button><button type="button" class="btn-pe-mini" onclick="openPeTrendForStock('${escHtml(s.code)}','${escHtml(s.name)}','${escHtml(s.industry)}')">PE趨勢</button></td>
       <td>${escHtml(s.name)}</td><td>${escHtml(s.industry)}</td>
       <td class="num"><strong>${fmtNum(s.price,2)}</strong></td><td class="num">${fmtNum(s.prev_p,2)}</td>
       <td class="num" style="color:${col};font-weight:700;">${fmtSigned(s.pct,2,'%')}</td>
@@ -1623,7 +1682,7 @@ function renderStockTable() {
   document.getElementById('stockTbody').innerHTML = shown.map(r => `<tr>
     <td class="ctr"><span class="badge ${r.market==='上市'?'badge-twse':'badge-tpex'}">${escHtml(r.market)}</span></td>
     <td class="ctr"><strong>${escHtml(r.code)}</strong></td>
-    <td class="ctr"><button type="button" class="btn-mini" onclick="openBranchForStock('${escHtml(r.code)}')">分點</button></td>
+    <td class="ctr"><button type="button" class="btn-mini" onclick="openBranchForStock('${escHtml(r.code)}')">分點</button><button type="button" class="btn-pe-mini" onclick="openPeTrendForStock('${escHtml(r.code)}','${escHtml(r.name)}','${escHtml(r.industry)}')">PE趨勢</button></td>
     <td class="ctr">${escHtml(r.name)}</td><td class="ctr">${escHtml(r.industry)}</td>
     <td class="num"><strong>${fmtNum(r.price,2)}</strong></td>
     <td class="num ${r.dailyChgPct>0.0001?'pos':r.dailyChgPct<-0.0001?'neg':''}"><strong>${fmtSigned(r.dailyChgPct,2,'%')}</strong></td>

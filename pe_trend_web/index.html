@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>台美股全維度歷史估值終端 v5.1</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="app-body min-h-screen">
+
+  <!-- Toast 通知容器 -->
+  <div id="toast-container" class="fixed top-16 right-4 z-[70] flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- 頂部精簡工具列 (56px) -->
+  <header class="surface-header sticky top-0 z-30 h-14 border-b px-3 sm:px-4 flex items-center justify-between gap-2">
+    <!-- 左側：側邊欄切換 + 標題 + 狀態燈 -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button id="btn-toggle-sidebar" type="button" class="surface-btn p-2 rounded-lg shrink-0" title="收合 / 展開股群側邊欄">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/>
+        </svg>
+      </button>
+
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center shadow shrink-0">
+        <svg class="w-4 h-4 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 13h3v7H3zM10 8h3v12h-3zM17 4h3v16h-3z"/>
+        </svg>
+      </div>
+
+      <div class="min-w-0 flex items-center gap-2 flex-wrap">
+        <h1 class="text-sm sm:text-[15px] font-bold tracking-tight text-main truncate">台美股估值終端 <span class="text-accent font-mono text-xs">v5</span></h1>
+        <span id="header-active-group-pill" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium badge-indigo truncate max-w-[180px]">—</span>
+        <span id="data-mode-badge" class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium badge-warn">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          基準快照
+        </span>
+        <button id="python-bridge-badge" type="button" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium badge-neutral hover:opacity-90 transition shrink-0" title="點擊重新偵測本機 Python 引擎">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+          <span class="hidden sm:inline">引擎偵測中...</span>
+          <span class="sm:hidden">偵測中</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 右側：核心操作 -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-fetch-incremental" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 shadow-sm transition" title="自動略過有效快取，僅補抓缺漏或過期的標的">
+        🚀 <span class="hidden sm:inline">增量補抓</span>
+      </button>
+
+      <button id="btn-fetch-force" type="button" class="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium surface-btn" title="忽略快取，強制重抓目前篩選的全部標的">
+        ↻ 重抓
+      </button>
+
+      <button id="btn-stop-fetch" type="button" disabled class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold badge-danger disabled:opacity-35 disabled:cursor-not-allowed transition" title="停止目前抓取任務">
+        ⏹ <span class="hidden sm:inline">停止</span>
+      </button>
+
+      <div class="h-5 w-px bg-slate-500/25 mx-0.5 hidden sm:block"></div>
+
+      <button id="btn-theme-toggle" type="button" class="surface-btn px-2.5 py-1.5 rounded-lg text-xs font-medium" title="切換深色／淺色主題">
+        <span id="theme-toggle-icon">🌙</span>
+      </button>
+
+      <button id="btn-open-settings" type="button" class="surface-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium" title="開啟引擎設定、快取管理與 CSV 備份">
+        ⚙️ <span class="hidden sm:inline">設定與備份</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 窄螢幕側邊欄遮罩 -->
+  <div id="sidebar-backdrop"></div>
+
+  <!-- 雙欄終端主架構 -->
+  <div class="app-shell">
+
+    <!-- 左側：可收合股群與個股側邊欄 -->
+    <aside id="app-sidebar" class="surface-sidebar">
+      <!-- 股群選擇與管理（支援複選合併檢視） -->
+      <div class="p-3 border-b border-theme space-y-2">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-muted">股群清單（可複選）</span>
+          <div class="flex items-center gap-1">
+            <button id="btn-sidebar-select-all-groups" type="button" class="px-1.5 py-0.5 rounded text-[10px] font-medium surface-btn" title="一鍵全選所有股群">全選</button>
+            <button id="btn-sidebar-new-group" type="button" class="px-2 py-0.5 rounded text-[11px] font-medium btn-accent" title="建立新的自訂股群">＋ 新增</button>
+            <button id="btn-open-watchlist-manager" type="button" class="px-2 py-0.5 rounded text-[11px] font-medium surface-btn" title="開啟股群與名單管理中心">🗂 管理</button>
+          </div>
+        </div>
+
+        <div id="sidebar-group-checklist" class="space-y-1 max-h-[160px] overflow-y-auto pr-0.5"></div>
+
+        <!-- 儲存狀態提示 -->
+        <div class="flex items-center justify-between text-[10px] text-faint">
+          <span id="watchlist-storage-status">儲存位置：偵測中...</span>
+          <span id="sidebar-group-stats" class="num">—</span>
+        </div>
+      </div>
+
+      <!-- 快速新增代號 -->
+      <div class="px-3 py-2.5 border-b border-theme space-y-1.5">
+        <div class="flex gap-1.5">
+          <input id="quick-ticker-input" type="text" placeholder="加入代號 (2308, NVDA, TSM)" class="surface-input flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-xs num">
+          <button id="btn-quick-add" type="button" class="btn-accent px-2.5 py-1.5 rounded-lg text-xs font-semibold shrink-0" title="加入目前股群並自動抓取">
+            ＋
+          </button>
+        </div>
+      </div>
+
+      <!-- 市場切換與搜尋 -->
+      <div class="px-3 py-2 border-b border-theme space-y-2">
+        <div class="grid grid-cols-3 gap-1 surface-panel p-0.5 rounded-lg">
+          <button type="button" data-market="all" class="market-filter-btn py-1 rounded text-[11px] transition tab-active">全部</button>
+          <button type="button" data-market="TW" class="market-filter-btn py-1 rounded text-[11px] transition tab-idle">🇹🇼 台股</button>
+          <button type="button" data-market="US" class="market-filter-btn py-1 rounded text-[11px] transition tab-idle">🇺🇸 美股</button>
+        </div>
+        <div class="relative">
+          <input id="sidebar-search" type="text" placeholder="搜尋代號、名稱或備註..." class="surface-input w-full rounded-lg pl-7 pr-2.5 py-1.5 text-xs">
+          <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] text-faint pointer-events-none">⌕</span>
+        </div>
+      </div>
+
+      <!-- 個股列表 -->
+      <div id="sidebar-stock-list" class="flex-1 overflow-y-auto divide-y divide-slate-500/10"></div>
+
+      <!-- 側邊欄底部摘要 -->
+      <div class="px-3 py-2 border-t border-theme flex items-center justify-between text-[10px] text-faint">
+        <span id="sidebar-list-count" class="num">顯示 0 檔</span>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>逐日</span>
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>快照</span>
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>待抓</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右側：主分析畫布 -->
+    <main id="main-canvas" class="p-3 sm:p-4 space-y-3.5 max-w-[1680px]">
+
+      <!-- 精簡全域篩選列 -->
+      <section class="surface-card rounded-xl px-3.5 py-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs text-muted font-medium">年份</span>
+              <select id="start-year" class="surface-input rounded-lg px-2 py-1 text-xs num cursor-pointer"></select>
+              <span class="text-xs text-faint">～</span>
+              <select id="end-year" class="surface-input rounded-lg px-2 py-1 text-xs num cursor-pointer"></select>
+            </div>
+
+            <div class="h-4 w-px bg-slate-500/25 hidden sm:block"></div>
+
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-muted font-medium">PE 上限</span>
+              <input id="filter-cap-slider" type="range" min="30" max="300" step="5" value="150" class="w-24 sm:w-32 h-1.5 rounded-lg cursor-pointer">
+              <span id="filter-cap-label" class="text-xs font-bold text-accent num min-w-[54px]">≤ 150x</span>
+              <label class="inline-flex items-center gap-1 cursor-pointer select-none text-xs text-sub">
+                <input id="filter-no-cap" type="checkbox" class="w-3.5 h-3.5 rounded">
+                <span>不限</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="btn-toggle-sub-bar" type="button" class="surface-btn px-2.5 py-1 rounded-lg text-[11px] font-medium">
+              次產業篩選 <span id="sub-filter-summary" class="num text-accent ml-1">全部</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 可摺疊次產業標籤列 -->
+        <div id="sub-industry-panel" class="pt-2 border-t border-theme space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-faint">點選切換次產業：</span>
+            <div class="flex items-center gap-2">
+              <button id="btn-sub-all" type="button" class="text-accent hover:underline">全選</button>
+              <span class="text-faint">|</span>
+              <button id="btn-sub-invert" type="button" class="text-muted hover:text-main">反選</button>
+            </div>
+          </div>
+          <div id="sub-industry-chips" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- 抓取進度列（僅抓取中或剛完成時顯示） -->
+        <div id="fetch-progress-strip" class="hidden pt-2 border-t border-theme space-y-1">
+          <div class="flex items-center justify-between text-[11px] gap-2">
+            <span id="fetch-status-text" class="text-sub truncate">準備就緒</span>
+            <span id="fetch-counter-text" class="text-accent font-semibold num shrink-0">0%</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-slate-500/20 overflow-hidden">
+            <div id="fetch-progress-bar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5 張精簡 KPI 摘要卡 -->
+      <section class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <div class="surface-card rounded-xl px-3.5 py-3">
+          <div class="text-[11px] text-muted font-medium">目前篩選檔數</div>
+          <div id="kpi-count" class="text-lg font-bold text-main num mt-0.5">—</div>
+          <div id="kpi-count-sub" class="text-[10px] text-faint mt-0.5 truncate">—</div>
+        </div>
+        <div class="surface-card rounded-xl px-3.5 py-3">
+          <div class="text-[11px] text-muted font-medium">群組中位數 PE</div>
+          <div id="kpi-med-pe" class="text-lg font-bold text-accent num mt-0.5">—</div>
+          <div id="kpi-mean-pe" class="text-[10px] text-faint num mt-0.5">平均 —</div>
+        </div>
+        <div class="surface-card rounded-xl px-3.5 py-3">
+          <div class="text-[11px] text-muted font-medium">群組中位數 PBR</div>
+          <div id="kpi-med-pbr" class="text-lg font-bold text-amber-500 num mt-0.5">—</div>
+          <div id="kpi-mean-pbr" class="text-[10px] text-faint num mt-0.5">平均 —</div>
+        </div>
+        <div class="surface-card rounded-xl px-3.5 py-3">
+          <div class="text-[11px] text-muted font-medium">中位數殖利率 (%)</div>
+          <div id="kpi-med-yield" class="text-lg font-bold text-emerald-500 num mt-0.5">—</div>
+          <div id="kpi-mean-yield" class="text-[10px] text-faint num mt-0.5">平均 —</div>
+        </div>
+        <div class="col-span-2 md:col-span-1 surface-card rounded-xl px-3.5 py-3">
+          <div class="text-[11px] text-muted font-medium">PE 歷史低檔 (&lt;25%)</div>
+          <div id="kpi-low-pe-count" class="text-lg font-bold text-emerald-500 num mt-0.5">—</div>
+          <div id="kpi-low-pe-pct" class="text-[10px] text-faint num mt-0.5">佔有效標的 —%</div>
+        </div>
+      </section>
+
+      <!-- 核心雙圖表區 -->
+      <section class="grid grid-cols-1 xl:grid-cols-12 gap-3.5">
+        <!-- 圖表一：跨股估值比較 -->
+        <div class="xl:col-span-5 surface-card rounded-xl p-3.5 flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div class="inline-flex surface-panel p-0.5 rounded-lg">
+              <button type="button" data-c1tab="range" class="c1-tab-btn px-2.5 py-1 rounded-md text-xs transition tab-active">
+                PE 區間比較
+              </button>
+              <button type="button" data-c1tab="scatter" class="c1-tab-btn px-2.5 py-1 rounded-md text-xs transition tab-idle">
+                多維散點圖
+              </button>
+            </div>
+
+            <div id="c1-range-controls" class="inline-flex surface-panel p-0.5 rounded-lg text-[11px]">
+              <button type="button" data-range="full" class="range-mode-btn px-2 py-0.5 rounded tab-active">低～高</button>
+              <button type="button" data-range="iqr" class="range-mode-btn px-2 py-0.5 rounded tab-idle">P25～P75</button>
+            </div>
+
+            <div id="c1-scatter-controls" class="hidden flex items-center gap-1.5 text-[11px]">
+              <span class="text-faint">X:</span>
+              <select id="scatter-x" class="surface-input rounded px-1.5 py-0.5 text-[11px]">
+                <option value="latestPbr">最新 PBR</option>
+                <option value="latestPe">最新 PE</option>
+                <option value="pePct" selected>PE 分位(%)</option>
+                <option value="pbrPct">PBR 分位(%)</option>
+                <option value="latestYield">殖利率(%)</option>
+                <option value="ttmEps">TTM EPS</option>
+              </select>
+              <span class="text-faint">Y:</span>
+              <select id="scatter-y" class="surface-input rounded px-1.5 py-0.5 text-[11px]">
+                <option value="latestPe">最新 PE</option>
+                <option value="latestPbr">最新 PBR</option>
+                <option value="pePct">PE 分位(%)</option>
+                <option value="pbrPct">PBR 分位(%)</option>
+                <option value="latestYield" selected>殖利率(%)</option>
+                <option value="ttmEps">TTM EPS</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="relative w-full overflow-y-auto pr-1 flex-1" style="max-height: 470px;">
+            <div id="c1-canvas-wrap" class="relative w-full" style="height: 410px;">
+              <canvas id="chartOneCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="mt-2 pt-2 border-t border-theme text-[10px] text-faint flex items-center justify-between gap-2">
+            <span>點擊長條或散點聯動右側分析</span>
+            <span class="flex items-center gap-2 shrink-0">
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>低檔</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>中段</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>高檔</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- 圖表二：單一個股深度分析 + PE 情境試算 -->
+        <div class="xl:col-span-7 surface-card rounded-xl p-3.5 flex flex-col">
+          <div class="flex flex-wrap items-start justify-between gap-2 mb-2.5">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h2 id="detail-title" class="text-sm sm:text-base font-bold text-main">2330 台積電</h2>
+                <span id="detail-market-badge" class="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold badge-accent">TW</span>
+                <span id="detail-sub-badge" class="text-[10px] px-2 py-0.5 rounded badge-neutral">晶圓代工</span>
+                <span id="detail-src-badge" class="text-[10px] px-2 py-0.5 rounded badge-warn">快照</span>
+              </div>
+              <p id="detail-subtitle" class="text-[11px] text-faint mt-0.5 truncate">點擊左側清單或總表任一列切換標的</p>
+              <p id="detail-note-line" class="hidden text-[11px] text-amber-500 mt-0.5 truncate"></p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="btn-edit-selected-stock" type="button" class="surface-btn px-2.5 py-1.5 rounded-lg text-xs font-medium" title="編輯名稱、次產業、備註或複製到其他股群">
+                ✎ 編輯
+              </button>
+              <button id="btn-fetch-single" type="button" class="btn-accent px-2.5 py-1.5 rounded-lg text-xs font-semibold">
+                ⚡ 抓取此股
+              </button>
+            </div>
+          </div>
+
+          <!-- 五頁籤導覽 -->
+          <div class="flex flex-wrap gap-1 surface-panel p-1 rounded-lg mb-2.5">
+            <button type="button" data-c2tab="peband" class="c2-tab-btn px-2.5 py-1 rounded text-xs transition tab-active">河流圖</button>
+            <button type="button" data-c2tab="pehist" class="c2-tab-btn px-2.5 py-1 rounded text-xs transition tab-idle">歷史 PE</button>
+            <button type="button" data-c2tab="pbryield" class="c2-tab-btn px-2.5 py-1 rounded text-xs transition tab-idle">PBR / 殖利率</button>
+            <button type="button" data-c2tab="eps" class="c2-tab-btn px-2.5 py-1 rounded text-xs transition tab-idle">TTM EPS</button>
+            <button type="button" data-c2tab="scenario" class="c2-tab-btn px-2.5 py-1 rounded text-xs transition tab-idle">🎯 PE 情境試算</button>
+          </div>
+
+          <!-- 缺少逐日資料提示橫幅 -->
+          <div id="detail-notice" class="hidden mb-2.5 px-3 py-2 rounded-lg badge-warn text-[11px] flex items-center justify-between gap-2">
+            <span id="detail-notice-text">尚未抓取此股逐日收盤價與 PE 序列。</span>
+            <button id="btn-notice-fetch-single" type="button" class="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold shrink-0 transition">
+              立即抓取
+            </button>
+          </div>
+
+          <!-- Chart.js 畫布區 -->
+          <div id="chart-two-canvas-wrap" class="relative flex-1 min-h-[300px]">
+            <canvas id="chartTwoCanvas"></canvas>
+          </div>
+
+          <!-- 互動式 PE 情境試算面板（第 5 分頁） -->
+          <div id="pe-scenario-panel" class="hidden flex-1 space-y-3 overflow-y-auto" style="min-height: 300px;"></div>
+
+          <!-- 雙滑塊互動式時間區間 Navigator -->
+          <div id="time-navigator-wrap" class="hidden mt-2.5 pt-2.5 border-t border-theme space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div class="flex items-center gap-1 flex-wrap">
+                <span class="text-faint mr-0.5">區間:</span>
+                <button type="button" data-preset="1" class="nav-preset-btn px-2 py-0.5 rounded num text-[11px] tab-active">1Y</button>
+                <button type="button" data-preset="3" class="nav-preset-btn px-2 py-0.5 rounded surface-btn num text-[11px]">3Y</button>
+                <button type="button" data-preset="5" class="nav-preset-btn px-2 py-0.5 rounded surface-btn num text-[11px]">5Y</button>
+                <button type="button" data-preset="10" class="nav-preset-btn px-2 py-0.5 rounded surface-btn num text-[11px]">10Y</button>
+                <button type="button" data-preset="all" class="nav-preset-btn px-2 py-0.5 rounded surface-btn text-[11px]">全部</button>
+              </div>
+              <div class="flex items-center gap-3 flex-wrap">
+                <span id="nav-range-label" class="text-accent font-medium num">—</span>
+                <label class="inline-flex items-center gap-1 cursor-pointer text-sub select-none">
+                  <input id="nav-recalc-stats" type="checkbox" checked class="w-3.5 h-3.5 rounded">
+                  <span>隨區間重算統計</span>
+                </label>
+              </div>
+            </div>
+            <div id="nav-track" class="nav-track-wrap relative h-10 rounded-lg overflow-hidden" title="拖曳左右把柄縮放、拖曳亮區平移、雙擊重設回全部">
+              <canvas id="nav-sparkline" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+              <div id="nav-mask-left" class="nav-mask absolute top-0 bottom-0 left-0 pointer-events-none"></div>
+              <div id="nav-mask-right" class="nav-mask absolute top-0 bottom-0 right-0 pointer-events-none"></div>
+              <div id="nav-window" class="nav-window absolute top-0 bottom-0 flex items-center justify-between">
+                <div id="nav-handle-left" class="nav-handle absolute -left-[5px] top-0 bottom-0 w-[10px] flex items-center justify-center z-20">
+                  <div class="w-1.5 h-6 rounded-full bg-cyan-400 shadow"></div>
+                </div>
+                <div id="nav-handle-right" class="nav-handle absolute -right-[5px] top-0 bottom-0 w-[10px] flex items-center justify-center z-20">
+                  <div class="w-1.5 h-6 rounded-full bg-cyan-400 shadow"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 個股 6 格摘要 -->
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-3 pt-2.5 border-t border-theme text-center">
+            <div>
+              <div class="text-[10px] text-faint">收盤價</div>
+              <div id="ds-close" class="text-xs font-bold text-main num mt-0.5">—</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-faint">TTM EPS</div>
+              <div id="ds-eps" class="text-xs font-bold text-emerald-500 num mt-0.5">—</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-faint">最新 PE</div>
+              <div id="ds-pe" class="text-xs font-bold text-accent num mt-0.5">—</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-faint">PE 分位</div>
+              <div id="ds-pe-pct" class="text-xs font-bold text-main num mt-0.5">—</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-faint">最新 PBR</div>
+              <div id="ds-pbr" class="text-xs font-semibold text-amber-500 num mt-0.5">—</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-faint">殖利率</div>
+              <div id="ds-yield" class="text-xs font-semibold text-emerald-500 num mt-0.5">—</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 全維度可排序估值統計總表 -->
+      <section class="surface-card rounded-xl overflow-hidden">
+        <div class="px-4 py-2.5 border-b border-theme flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-sm font-semibold text-main">全維度估值統計總表</h2>
+            <span class="text-[11px] text-faint">點擊表頭排序・點擊列切換上方圖表</span>
+          </div>
+          <input id="table-search" type="text" placeholder="搜尋代號、名稱、次產業或備註..." class="surface-input rounded-lg px-2.5 py-1 text-xs w-56">
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="sticky-th border-b border-theme text-[11px] uppercase tracking-wider text-muted select-none">
+                <th data-sort="id" class="sortable-th px-3 py-2 cursor-pointer hover:text-main">代號 <span class="sort-icon"></span></th>
+                <th data-sort="name" class="sortable-th px-3 py-2 cursor-pointer hover:text-main">名稱 <span class="sort-icon"></span></th>
+                <th data-sort="sub" class="sortable-th px-3 py-2 cursor-pointer hover:text-main">次產業 <span class="sort-icon"></span></th>
+                <th data-sort="latestClose" class="sortable-th px-3 py-2 text-right cursor-pointer hover:text-main">收盤價 <span class="sort-icon"></span></th>
+                <th data-sort="ttmEps" class="sortable-th px-3 py-2 text-right cursor-pointer hover:text-main">TTM EPS <span class="sort-icon"></span></th>
+                <th data-sort="latestPe" class="sortable-th px-3 py-2 text-right cursor-pointer hover:text-main">最新 PE <span class="sort-icon"></span></th>
+                <th data-sort="medianPe" class="sortable-th px-3 py-2 text-right cursor-pointer hover:text-main">中位 PE <span class="sort-icon"></span></th>
+                <th data-sort="pePct" class="sortable-th px-3 py-2 text-right cursor-pointer hover:text-main min-w-[130px]">PE 分位(%) <span class="sort-icon"></span></th>
+                <th data-sort="latestPbr" class="sortable-th px-3 py-2 text-right cursor-pointer hover:text-main">PBR <span class="sort-icon"></span></th>
+                <th data-sort="medianPbr" class="sortable-th px-3 py-2 text-right cursor-pointer hover:text-main">中位 PBR <span class="sort-icon"></span></th>
+                <th data-sort="latestYield" class="sortable-th px-3 py-2 text-right cursor-pointer hover:text-main">殖利率(%) <span class="sort-icon"></span></th>
+                <th data-sort="source" class="sortable-th px-3 py-2 cursor-pointer hover:text-main">來源 <span class="sort-icon"></span></th>
+                <th class="px-3 py-2 text-center w-24">操作</th>
+              </tr>
+            </thead>
+            <tbody id="valuation-table-body" class="divide-y divide-slate-500/15 text-xs"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 2007–2026 年度估值與獲利熱力矩陣 -->
+      <section class="surface-card rounded-xl overflow-hidden">
+        <div class="px-4 py-2.5 border-b border-theme flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-main">2007–2026 年度估值與獲利熱力矩陣</h2>
+            <p class="text-[11px] text-faint mt-0.5">列內相對高低著色：低估值偏綠、高估值偏紅（殖利率與 EPS 則高值偏綠）</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="matrix-metric-select" class="surface-input rounded-lg px-2.5 py-1 text-xs font-medium text-accent cursor-pointer">
+              <option value="pe">年度中位數 PE (x)</option>
+              <option value="pbr">年度中位數 PBR (x)</option>
+              <option value="yield">年度平均殖利率 (%)</option>
+              <option value="eps">年度平均 TTM EPS</option>
+              <option value="close">年度收盤均價</option>
+            </select>
+            <button id="btn-export-matrix" type="button" class="surface-btn px-2.5 py-1 rounded-lg text-xs font-medium">
+              匯出矩陣 CSV
+            </button>
+          </div>
+        </div>
+
+        <div id="matrix-empty-state" class="p-8 text-center space-y-2.5">
+          <p class="text-xs text-muted">年度熱力矩陣由逐日歷史序列即時運算。點擊「🚀 增量補抓」抓取目前股群，或在「⚙️ 設定與備份」還原已存 CSV。</p>
+          <button id="btn-matrix-fetch-cta" type="button" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition">
+            立即增量補抓目前股群
+          </button>
+        </div>
+
+        <div id="matrix-table-wrapper" class="hidden overflow-x-auto">
+          <table class="w-full text-right border-collapse">
+            <thead id="matrix-thead" class="sticky-th border-b border-theme text-[11px] text-muted num"></thead>
+            <tbody id="matrix-tbody" class="divide-y divide-slate-500/15 text-xs num"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="text-[11px] text-faint flex flex-wrap items-center justify-between gap-2 pb-4 pt-2 border-t border-theme">
+        <div>資料源：V11 整合後端引擎 (FinMind v4 代理 + Yahoo Finance v8 / SEC EDGAR)</div>
+        <div>名單儲存：<span class="num">watchlists.json</span>・逐日快取：<span class="num">cache/pe_trend/</span></div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗一：股群與名單管理中心 (Watchlist Manager Modal) -->
+  <!-- ===================================================================== -->
+  <div id="watchlist-manager-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 modal-backdrop">
+    <div class="surface-modal w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col" style="height: min(88vh, 760px);">
+      <!-- Modal Header -->
+      <div class="px-5 py-3.5 border-b border-theme flex items-center justify-between surface-panel">
+        <div>
+          <h3 class="text-base font-bold text-main">🗂 股群與名單管理中心（台美股雙市場）</h3>
+          <p class="text-[11px] text-muted mt-0.5">支援無限建立台美股混合股群、批次複製／搬移、行內編輯備註與 CSV／文字批次匯入（自動同步至 <span class="num">watchlists.json</span>）</p>
+        </div>
+        <button id="btn-close-wl-modal" type="button" class="surface-btn px-2.5 py-1 rounded-lg text-xs">✕</button>
+      </div>
+
+      <!-- Modal Body: Left group list + Right editor -->
+      <div class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+        <!-- 左側股群清單 -->
+        <div class="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-theme surface-sidebar flex flex-col max-h-48 md:max-h-none">
+          <div class="p-3 border-b border-theme flex items-center gap-1.5">
+            <button id="btn-wl-create-group" type="button" class="flex-1 btn-accent py-1.5 px-2.5 rounded-lg text-xs font-semibold">＋ 新增股群</button>
+            <button id="btn-wl-restore-defaults" type="button" class="surface-btn py-1.5 px-2 rounded-lg text-[11px]" title="還原內建 4 組預設股群（不刪除自建股群）">還原預設</button>
+          </div>
+          <div id="wl-group-list" class="flex-1 overflow-y-auto p-2 space-y-1"></div>
+          <div class="p-2.5 border-t border-theme flex items-center gap-1.5 text-[11px]">
+            <button id="btn-wl-export-json" type="button" class="flex-1 surface-btn py-1 rounded text-center">匯出 JSON</button>
+            <label class="flex-1 surface-btn py-1 rounded text-center cursor-pointer">
+              匯入 JSON
+              <input id="wl-import-json-input" type="file" accept=".json" class="hidden">
+            </label>
+          </div>
+        </div>
+
+        <!-- 右側股群內容編輯器 -->
+        <div class="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          <!-- 群組基本資訊列 -->
+          <div class="p-3.5 border-b border-theme space-y-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="wl-edit-icon" class="surface-input rounded-lg px-2 py-1.5 text-sm cursor-pointer" title="圖示">
+                <option value="⭐">⭐</option>
+                <option value="🇹🇼">🇹🇼</option>
+                <option value="🇺🇸">🇺🇸</option>
+                <option value="📊">📊</option>
+                <option value="🤖">🤖</option>
+                <option value="💰">💰</option>
+                <option value="🔥">🔥</option>
+                <option value="🧪">🧪</option>
+                <option value="💎">💎</option>
+                <option value="🎯">🎯</option>
+              </select>
+              <input id="wl-edit-name" type="text" placeholder="股群名稱" class="surface-input flex-1 min-w-[140px] rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+              <span id="wl-edit-type-badge" class="text-[10px] px-2 py-0.5 rounded badge-neutral shrink-0">自訂</span>
+              <button id="btn-wl-save-meta" type="button" class="btn-accent px-2.5 py-1.5 rounded-lg text-xs font-semibold shrink-0">儲存資訊</button>
+              <button id="btn-wl-dup-group" type="button" class="surface-btn px-2.5 py-1.5 rounded-lg text-xs shrink-0" title="複製成新股群">複製</button>
+              <button id="btn-wl-del-group" type="button" class="badge-danger px-2.5 py-1.5 rounded-lg text-xs shrink-0 hover:opacity-90" title="刪除此股群">刪除</button>
+            </div>
+            <input id="wl-edit-desc" type="text" placeholder="股群說明（選填）" class="surface-input w-full rounded-lg px-2.5 py-1 text-[11px]">
+
+            <!-- 右側子分頁 -->
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <div class="inline-flex surface-panel p-0.5 rounded-lg">
+                <button type="button" data-wltab="stocks" class="wl-subtab-btn px-3 py-1 rounded text-xs tab-active">標的清單與編輯 (<span id="wl-stock-count" class="num">0</span>)</button>
+                <button type="button" data-wltab="import" class="wl-subtab-btn px-3 py-1 rounded text-xs tab-idle">📥 批次匯入名單</button>
+              </div>
+              <button id="btn-wl-export-csv" type="button" class="surface-btn px-2.5 py-1 rounded text-[11px]">匯出此股群 CSV</button>
+            </div>
+          </div>
+
+          <!-- 子分頁 A：標的清單與批次操作 -->
+          <div id="wl-tab-stocks" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <!-- 批次操作工具列 -->
+            <div class="px-3.5 py-2 border-b border-theme surface-panel flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div class="flex items-center gap-2">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer text-sub">
+                  <input id="wl-select-all" type="checkbox" class="w-3.5 h-3.5 rounded">
+                  <span>全選</span>
+                </label>
+                <span id="wl-selected-count" class="text-faint num">已選 0 檔</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="wl-batch-target-group" class="surface-input rounded px-2 py-1 text-[11px]"></select>
+                <button id="btn-wl-batch-copy" type="button" class="surface-btn px-2 py-1 rounded disabled:opacity-40" disabled>複製過去</button>
+                <button id="btn-wl-batch-move" type="button" class="surface-btn px-2 py-1 rounded disabled:opacity-40" disabled>搬移過去</button>
+                <button id="btn-wl-batch-remove" type="button" class="badge-danger px-2 py-1 rounded disabled:opacity-40" disabled>批次移除</button>
+              </div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="sticky-th sticky top-0 z-10 border-b border-theme text-[11px] text-muted">
+                    <th class="px-3 py-2 w-8"></th>
+                    <th class="px-2 py-2 w-24">代號</th>
+                    <th class="px-2 py-2 w-12">市場</th>
+                    <th class="px-2 py-2">名稱</th>
+                    <th class="px-2 py-2">次產業</th>
+                    <th class="px-2 py-2">備註</th>
+                    <th class="px-2 py-2 w-12 text-center">刪</th>
+                  </tr>
+                </thead>
+                <tbody id="wl-stocks-tbody" class="divide-y divide-slate-500/15"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 子分頁 B：批次匯入名單 -->
+          <div id="wl-tab-import" class="hidden flex-1 overflow-y-auto p-4 space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl surface-panel border-dashed border-theme-strong">
+              <div>
+                <div class="text-xs font-semibold text-main">上傳名單檔案 (.csv / .txt)</div>
+                <div class="text-[11px] text-faint">支援純代號、<span class="num">代號,名稱</span>、<span class="num">代號,名稱,次產業,備註</span>（UTF-8 / Big5 自動解碼）</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btn-download-template" type="button" class="surface-btn px-3 py-1.5 rounded-lg text-xs">下載範本 CSV</button>
+                <label class="btn-accent px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer">
+                  選擇檔案...
+                  <input id="wl-import-file-input" type="file" accept=".csv,.txt" class="hidden">
+                </label>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="wl-import-textarea" class="text-xs font-semibold text-sub">直接貼上台美股代號（可從 Excel 直接複製貼上）</label>
+                <button id="btn-wl-fill-sample" type="button" class="text-[11px] text-accent hover:underline">填入台美股混合範例</button>
+              </div>
+              <textarea id="wl-import-textarea" rows="5" placeholder="例如：&#10;2330, 台積電, 晶圓代工, 先進製程&#10;NVDA, 輝達 NVIDIA, 美股 AI晶片/GPU&#10;AAPL MSFT AVGO TSM 2308 3231" class="surface-input w-full rounded-xl p-3 text-xs num leading-relaxed"></textarea>
+            </div>
+
+            <div class="surface-panel rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-muted">即時辨識預覽</span>
+                <span id="wl-import-parse-count" class="font-bold text-accent num">0 檔</span>
+              </div>
+              <div id="wl-import-preview" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto text-[11px] text-faint">尚未輸入名單...</div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="surface-panel rounded-xl p-3 space-y-1.5 text-xs">
+                <div class="font-semibold text-sub mb-1">匯入目標模式</div>
+                <label class="flex items-center gap-2 cursor-pointer text-sub"><input type="radio" name="wl-import-mode" value="append" checked><span>附加至目前編輯的股群</span></label>
+                <label class="flex items-center gap-2 cursor-pointer text-sub"><input type="radio" name="wl-import-mode" value="replace"><span>取代目前編輯的股群內容</span></label>
+                <label class="flex items-center gap-2 cursor-pointer text-sub"><input type="radio" name="wl-import-mode" value="new_group"><span>建立為全新股群</span></label>
+                <input id="wl-import-new-name" type="text" placeholder="新股群名稱（選「建立為全新股群」時填寫）" class="hidden surface-input w-full rounded-lg px-2.5 py-1 text-xs mt-1">
+              </div>
+              <div class="surface-panel rounded-xl p-3 flex flex-col justify-between gap-2">
+                <label class="flex items-start gap-2 cursor-pointer text-xs text-sub">
+                  <input id="wl-import-autofetch" type="checkbox" checked class="mt-0.5 w-3.5 h-3.5 rounded">
+                  <span>匯入後立即自動增量補抓逐日資料</span>
+                </label>
+                <button id="btn-wl-confirm-import" type="button" disabled class="w-full py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 transition">
+                  確認匯入名單
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-5 py-2.5 border-t border-theme surface-panel flex items-center justify-between text-[11px]">
+        <span class="text-faint">所有變更會立即自動寫入 <span class="num">watchlists.json</span>（離線時存於瀏覽器 <span class="num">localStorage</span>）</span>
+        <button id="btn-wl-done" type="button" class="btn-accent px-4 py-1.5 rounded-lg text-xs font-semibold">完成並返回分析</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗二：快速編輯單一個股中繼資料 / 跨股群複製 -->
+  <!-- ===================================================================== -->
+  <div id="stock-edit-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 modal-backdrop">
+    <div class="surface-modal w-full max-w-md rounded-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-theme surface-panel flex items-center justify-between">
+        <h3 id="se-modal-title" class="text-sm font-bold text-main">編輯個股資訊</h3>
+        <button id="btn-se-close" type="button" class="surface-btn px-2 py-0.5 rounded text-xs">✕</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs">
+        <div>
+          <label class="block text-[11px] text-muted mb-1">名稱</label>
+          <input id="se-input-name" type="text" class="surface-input w-full rounded-lg px-2.5 py-1.5 text-xs">
+        </div>
+        <div>
+          <label class="block text-[11px] text-muted mb-1">次產業分類</label>
+          <input id="se-input-sub" type="text" class="surface-input w-full rounded-lg px-2.5 py-1.5 text-xs">
+        </div>
+        <div>
+          <label class="block text-[11px] text-muted mb-1">個人備註（如買進邏輯、目標價提醒）</label>
+          <textarea id="se-input-note" rows="2" class="surface-input w-full rounded-lg px-2.5 py-1.5 text-xs"></textarea>
+        </div>
+        <div>
+          <label class="block text-[11px] text-muted mb-1">同時複製加入其他股群（勾選即可）</label>
+          <div id="se-copy-groups" class="surface-panel rounded-lg p-2 max-h-32 overflow-y-auto space-y-1"></div>
+        </div>
+      </div>
+      <div class="px-4 py-3 border-t border-theme surface-panel flex justify-end gap-2">
+        <button id="btn-se-cancel" type="button" class="surface-btn px-3 py-1.5 rounded-lg text-xs">取消</button>
+        <button id="btn-se-save" type="button" class="btn-accent px-4 py-1.5 rounded-lg text-xs font-semibold">儲存變更</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 抽屜：設定、磁碟快取管理與 CSV 資料備份 -->
+  <!-- ===================================================================== -->
+  <div id="settings-drawer" class="hidden fixed inset-0 z-50">
+    <div id="settings-drawer-backdrop" class="absolute inset-0 modal-backdrop"></div>
+    <div id="settings-drawer-panel" class="absolute right-0 top-0 bottom-0 w-full max-w-md surface-modal flex flex-col">
+      <div class="px-5 py-3.5 border-b border-theme surface-panel flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-main">⚙️ 引擎設定、快取與資料備份</h3>
+          <p class="text-[11px] text-faint mt-0.5">台股 FinMind + 美股 Python 引擎與本機儲存管理</p>
+        </div>
+        <button id="btn-close-settings" type="button" class="surface-btn px-2.5 py-1 rounded-lg text-xs">✕</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+        <!-- Python 本機伺服器（已整合至 V11） -->
+        <section class="space-y-2">
+          <div class="font-semibold text-main flex items-center justify-between">
+            <span>🔗 V11 整合後端引擎（台美股代理）</span>
+            <span id="drawer-bridge-status" class="text-[10px] px-2 py-0.5 rounded badge-neutral">偵測中</span>
+          </div>
+          <p class="text-[11px] text-faint">已整合於 V11 本機伺服器（與主儀表板共用埠號，免額外啟動第二支程式）。</p>
+          <input id="python-bridge-url" type="text" value="http://127.0.0.1:8765" class="surface-input w-full rounded-lg px-2.5 py-1.5 text-xs num">
+          <div class="flex gap-2">
+            <button id="btn-test-bridge" type="button" class="flex-1 btn-accent py-1.5 rounded-lg font-medium">🔄 測試連線</button>
+          </div>
+        </section>
+
+        <!-- 台股 FinMind 設定 -->
+        <section class="space-y-2.5 pt-4 border-t border-theme">
+          <div class="font-semibold text-main">🇹🇼 台股 FinMind API v4 設定</div>
+          <div>
+            <label class="block text-[11px] text-muted mb-1">API Token（選填，本機記憶）</label>
+            <input id="finmind-token" type="password" placeholder="免填 300 次/hr，填入提高額度" class="surface-input w-full rounded-lg px-2.5 py-1.5 text-xs num">
+          </div>
+          <div>
+            <label class="block text-[11px] text-muted mb-1">請求間隔 (ms)</label>
+            <input id="fetch-delay" type="number" min="80" max="3000" step="50" value="250" class="surface-input w-28 rounded-lg px-2.5 py-1.5 text-xs num">
+          </div>
+          <div class="surface-panel rounded-lg p-3 space-y-2">
+            <div class="text-[11px] text-muted font-medium">台股抓取資料集開關：</div>
+            <label class="flex items-center gap-2 text-sub opacity-85 cursor-not-allowed">
+              <input type="checkbox" checked disabled class="w-3.5 h-3.5 rounded">
+              <span><strong class="num text-accent">TaiwanStockPER</strong> (必選: PE/PBR/殖利率)</span>
+            </label>
+            <label class="flex items-center gap-2 text-sub cursor-pointer">
+              <input id="ds-toggle-price" type="checkbox" checked class="w-3.5 h-3.5 rounded">
+              <span><strong class="num text-emerald-500">TaiwanStockPrice</strong> (收盤價 + 反推 EPS)</span>
+            </label>
+            <label class="flex items-center gap-2 text-sub cursor-pointer">
+              <input id="ds-toggle-fin" type="checkbox" class="w-3.5 h-3.5 rounded">
+              <span><strong class="num text-amber-500">TaiwanStockFinancialStatements</strong> (單季財報)</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- 本機磁碟快取管理 -->
+        <section class="space-y-2.5 pt-4 border-t border-theme">
+          <div class="font-semibold text-main flex items-center justify-between">
+            <span>🗄️ 本機磁碟快取 (<span class="num">cache/pe_trend/</span>)</span>
+            <span id="drawer-cache-count" class="num text-[11px] text-accent">0 檔</span>
+          </div>
+          <div>
+            <label class="block text-[11px] text-muted mb-1">快取有效期限（用於「增量補抓」判定）</label>
+            <select id="cache-ttl-select" class="surface-input w-full rounded-lg px-2.5 py-1.5 text-xs cursor-pointer">
+              <option value="12">12 小時內有效</option>
+              <option value="24" selected>24 小時內有效（預設）</option>
+              <option value="72">3 天內有效</option>
+              <option value="168">7 天內有效</option>
+              <option value="0">永久有效（除非手動重抓）</option>
+            </select>
+          </div>
+          <div class="flex gap-2">
+            <button id="btn-refresh-cache-index" type="button" class="flex-1 surface-btn py-1.5 rounded-lg font-medium">重新載入快取</button>
+            <button id="btn-clear-disk-cache" type="button" class="flex-1 badge-danger py-1.5 rounded-lg font-medium hover:opacity-90">清除全部快取</button>
+          </div>
+        </section>
+
+        <!-- CSV 備份與還原 -->
+        <section class="space-y-2 pt-4 border-t border-theme">
+          <div class="font-semibold text-main">💾 CSV 數據匯入與備份</div>
+          <div class="grid grid-cols-1 gap-2">
+            <label class="surface-btn py-2 px-3 rounded-lg font-medium text-center cursor-pointer">
+              📂 還原 / 匯入已存逐日或摘要 CSV
+              <input id="csv-data-import-input" type="file" accept=".csv" class="hidden">
+            </label>
+            <button id="btn-export-summary" type="button" class="surface-btn py-2 px-3 rounded-lg font-medium">📊 匯出統計摘要 CSV</button>
+            <button id="btn-export-raw" type="button" class="btn-accent py-2 px-3 rounded-lg font-medium">🗄️ 備份所有逐日原始數據 CSV</button>
+            <button id="btn-reset-all" type="button" class="surface-btn py-2 px-3 rounded-lg font-medium text-amber-500">↺ 重置記憶體回基準快照（不刪磁碟快取）</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模組化經典腳本 (相容 http://127.0.0.1:8765 與 file:// 雙擊直接開啟) -->
+  <script defer src="js/catalog.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/analytics.js"></script>
+  <script defer src="js/fetcher.js"></script>
+  <script defer src="js/charts.js"></script>
+  <script defer src="js/watchlists-ui.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

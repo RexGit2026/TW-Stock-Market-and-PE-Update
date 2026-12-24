@@ -17,6 +17,7 @@ from constants import APP_VERSION, make_empty_indices, now_tw
 from excel_exporter import build_branch_workbook_bytes, build_model_workbook_bytes, save_model_workbook
 from live_quotes import update_intraday_quotes
 from market_data import load_or_fetch_baseline
+from pe_trend import router as pe_trend_router
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HTML_PATH = os.path.join(BASE_DIR, "dashboard.html")
@@ -136,8 +137,8 @@ class V11APIHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Private-Network", "true")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-FinMind-Token")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -165,6 +166,19 @@ class V11APIHandler(BaseHTTPRequestHandler):
         raw = b"".join(chunks)
         return json.loads(raw.decode("utf-8")) if raw else {}
 
+    def _lookup_v11_stock_meta(self, code: str) -> Optional[Dict[str, str]]:
+        target = str(code or "").strip().upper()
+        if not target:
+            return None
+        with APP_STATE.data_lock:
+            for r in APP_STATE.records:
+                if str(r.get("code", "")).strip().upper() == target:
+                    return {
+                        "name": str(r.get("name") or "").strip(),
+                        "industry": str(r.get("industry") or "").strip(),
+                    }
+        return None
+
     def do_OPTIONS(self):
         self._send_bytes(b"", status=204)
 
@@ -174,6 +188,9 @@ class V11APIHandler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
 
         try:
+            if pe_trend_router.handle_get(self, path, qs, v11_lookup=self._lookup_v11_stock_meta):
+                return
+
             if path in ("/", "/index.html"):
                 if os.path.exists(HTML_PATH):
                     with open(HTML_PATH, "rb") as f:
@@ -263,11 +280,35 @@ class V11APIHandler(BaseHTTPRequestHandler):
         except Exception as e:
             self._send_json({"status": "error", "message": str(e)}, 500)
 
+    def do_PUT(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        try:
+            if pe_trend_router.handle_put(self, path):
+                return
+            self._send_json({"status": "not_found"}, 404)
+        except Exception as e:
+            self._send_json({"status": "error", "message": str(e)}, 500)
+
+    def do_DELETE(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        try:
+            if pe_trend_router.handle_delete(self, path, qs):
+                return
+            self._send_json({"status": "not_found"}, 404)
+        except Exception as e:
+            self._send_json({"status": "error", "message": str(e)}, 500)
+
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
 
         try:
+            if pe_trend_router.handle_post(self, path):
+                return
+
             if path == "/api/refresh_fundamentals":
                 print("\n[API] 收到重抓基本面＋風險指標請求，正在更新...")
                 snap = APP_STATE.run_full_refresh(force_fundamentals=True)
@@ -325,5 +366,26 @@ class V11APIHandler(BaseHTTPRequestHandler):
 
             else:
                 self._send_json({"status": "not_found"}, 404)
+        except Exception as e:
+            self._send_json({"status": "error", "message": str(e)}, 500)
+
+    def do_PUT(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        try:
+            if pe_trend_router.handle_put(self, path):
+                return
+            self._send_json({"status": "not_found"}, 404)
+        except Exception as e:
+            self._send_json({"status": "error", "message": str(e)}, 500)
+
+    def do_DELETE(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        try:
+            if pe_trend_router.handle_delete(self, path, qs):
+                return
+            self._send_json({"status": "not_found"}, 404)
         except Exception as e:
             self._send_json({"status": "error", "message": str(e)}, 500)
